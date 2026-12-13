@@ -4,6 +4,7 @@ import { CalendarDays, GraduationCap, Undo2, X } from 'lucide-react';
 import { backendRequest } from '../services/apiClient';
 import { useFeedback } from '../context/FeedbackContext';
 import { GRADUATED, nextTerm, suggestPromotions, termLabel } from '../utils/fees';
+import Select from './ui/Select';
 
 const people = (count) => `${count} student${count === 1 ? '' : 's'}`;
 
@@ -113,9 +114,9 @@ export default function TermManager({ schoolInfo, students, balances, classes, m
           footer={<button type="submit" className="btn btn-primary" disabled={busy || !next.academicYear.trim()}>{busy ? 'Starting...' : `Close ${schoolInfo.term || 'Term'} and Start`}</button>}>
           <div className="form-group">
             <label htmlFor="next-term">New term</label>
-            <select id="next-term" value={next.term} onChange={event => setNext({ ...next, term: event.target.value })}>
+            <Select id="next-term" value={next.term} onChange={event => setNext({ ...next, term: event.target.value })}>
               {['TERM 1', 'TERM 2', 'TERM 3'].map(term => <option key={term}>{term}</option>)}
-            </select>
+            </Select>
           </div>
           <div className="form-group">
             <label htmlFor="next-year">Academic year</label>
@@ -140,11 +141,11 @@ export default function TermManager({ schoolInfo, students, balances, classes, m
             {inUse.map(name => (
               <div key={name} className="flex-between" style={{ gap: '10px' }}>
                 <span><strong>{name}</strong> <small>({students.filter(student => student.class === name).length})</small></span>
-                <select aria-label={`Move ${name} to`} style={{ width: '190px' }} value={moves[name]} onChange={event => setMoves({ ...moves, [name]: event.target.value })}>
+                <Select aria-label={`Move ${name} to`} style={{ width: '190px' }} value={moves[name]} onChange={event => setMoves({ ...moves, [name]: event.target.value })}>
                   <option value={name}>Stay in {name}</option>
                   {classes.filter(option => option !== name).map(option => <option key={option} value={option}>{option}</option>)}
                   <option value={GRADUATED}>Graduate</option>
-                </select>
+                </Select>
               </div>
             ))}
           </div>

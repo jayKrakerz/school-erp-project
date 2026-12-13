@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
-const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export default function ConfirmationDialog({ request, onResolve }) {
   const dialogRef = useRef(null);

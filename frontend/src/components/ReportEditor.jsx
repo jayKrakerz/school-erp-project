@@ -3,6 +3,7 @@ import { Save, Printer, ArrowLeft, FileText, RotateCcw, RefreshCcw, Plus, Trash,
 import EditableTable, { initTableData } from './EditableTable';
 import { useFeedback } from '../context/FeedbackContext';
 import { billExtras, billLines, classTermFee, isTrueStar } from '../utils/fees';
+import Select from './ui/Select';
 
 const PRESCHOOL_I_SUBJECTS = [
   'COGNITIVE SKILLS',
@@ -1289,7 +1290,7 @@ export default function ReportEditor({
               <div className="mb-4">
                 <label className="text-[10px] font-medium opacity-60 uppercase mb-1 block">Interest / Conduct</label>
                 <div className="flex flex-col gap-2">
-                  <select
+                  <Select
                     className="premium-input text-xs"
                     onChange={e => {
                       if (!e.target.value) return;
@@ -1305,7 +1306,7 @@ export default function ReportEditor({
                     {INTEREST_PRESETS.map((p, i) => (
                       <option key={i} value={p}>{p}</option>
                     ))}
-                  </select>
+                  </Select>
                   <textarea
                     rows={4}
                     className="premium-input"

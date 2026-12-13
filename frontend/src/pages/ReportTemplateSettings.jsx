@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Upload, FileText, CheckCircle, Trash, Eye, Layout, Settings, Layers, ShieldCheck, RotateCcw, Copy, History } from 'lucide-react';
 import { backendRequest } from '../services/apiClient';
 import { useFeedback } from '../context/FeedbackContext';
+import Select from '../components/ui/Select';
 
 export default function ReportTemplateSettings({ backendUrl, token, departments = {}, reportTemplates = [], setReportTemplates }) {
   const { confirm } = useFeedback();
@@ -241,7 +242,7 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
             
             <div className="form-group">
               <label className="font-bold mb-2 block">Target Department / Class</label>
-              <select aria-label="Target Department / Class" 
+              <Select aria-label="Target Department / Class" 
                 className="premium-input"
                 value={formData.assignedTo} 
                 onChange={e => setFormData({...formData, assignedTo: e.target.value})}
@@ -258,7 +259,7 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </optgroup>
-              </select>
+              </Select>
             </div>
 
             <div className="form-group md:col-span-2">

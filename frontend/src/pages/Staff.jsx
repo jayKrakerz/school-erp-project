@@ -12,6 +12,7 @@ import * as XLSX from 'xlsx';
 import { backendRequest } from '../services/apiClient';
 import { useFeedback } from '../context/FeedbackContext';
 import { escapeFields, escapeHtml } from '../utils/html';
+import Select from '../components/ui/Select';
 
 const EMPTY_STAFF = {
   name: '', contact: '', email: '', gender: 'M',
@@ -636,10 +637,10 @@ export default function Staff({
               onChange={e => { setSearchQuery(e.target.value); setPage(1); }} style={{ fontSize: '13px', padding: '10px 12px 10px 38px' }} />
             <Search className="search-icon" size={16} style={{ left: '12px' }} />
           </div>
-          <select aria-label="Filter by role" className="btn btn-outline" value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }} style={{ width: 'auto' }}>
+          <Select aria-label="Filter by role" className="btn btn-outline" value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }} style={{ width: 'auto' }}>
             <option value="all">All Roles</option>
             {roles.map(r => <option key={r} value={r}>{r}</option>)}
-          </select>
+          </Select>
         </div>
       </div>
 
@@ -729,7 +730,7 @@ export default function Staff({
       {filtered.length > 0 && <div className="no-print flex-between" style={{ marginTop: 12, gap: 12, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Page {Math.min(page, totalPages)} of {totalPages} · {filtered.length} records</span>
         <div className="flex-gap">
-          <select aria-label="Rows per page" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}><option value="10">10 / page</option><option value="20">20 / page</option><option value="50">50 / page</option></select>
+          <Select aria-label="Rows per page" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}><option value="10">10 / page</option><option value="20">20 / page</option><option value="50">50 / page</option></Select>
           <button className="btn btn-secondary" disabled={page <= 1} onClick={() => setPage(p => p - 1)}>Previous</button>
           <button className="btn btn-secondary" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}>Next</button>
         </div>
@@ -1048,19 +1049,19 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Role *</label>
-                  <select aria-label="Role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} style={{ padding: '10px' }}>
+                  <Select aria-label="Role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} style={{ padding: '10px' }}>
                     {roles.map(r => <option key={r} value={r}>{r}</option>)}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Employment Status</label>
-                  <select aria-label="Employment Status" value={form.status || 'ACTIVE'} onChange={e => setForm({ ...form, status: e.target.value })} style={{ padding: '10px' }}>
+                  <Select aria-label="Employment Status" value={form.status || 'ACTIVE'} onChange={e => setForm({ ...form, status: e.target.value })} style={{ padding: '10px' }}>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="ON LEAVE">ON LEAVE</option>
                     <option value="RESIGNED">RESIGNED</option>
                     <option value="PROBATION">PROBATION</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
@@ -1070,10 +1071,10 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Gender</label>
-                  <select aria-label="Gender" value={form.gender} onChange={e => setForm({ ...form, gender: e.target.value })} style={{ padding: '10px' }}>
+                  <Select aria-label="Gender" value={form.gender} onChange={e => setForm({ ...form, gender: e.target.value })} style={{ padding: '10px' }}>
                     <option value="M">Male</option>
                     <option value="F">Female</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
@@ -1145,10 +1146,10 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Primary Assigned Class</label>
-                  <select aria-label="Primary Assigned Class" value={form.assignedClass} onChange={e => setForm({ ...form, assignedClass: e.target.value })} style={{ padding: '10px' }}>
+                  <Select aria-label="Primary Assigned Class" value={form.assignedClass} onChange={e => setForm({ ...form, assignedClass: e.target.value })} style={{ padding: '10px' }}>
                     <option value="">None / Admin</option>
                     {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  </Select>
                 </div>
 
                 <div style={{ width: '100%', fontSize: '11px', fontWeight: 900, color: 'var(--accent)', letterSpacing: '0.1em', marginTop: '8px' }}>FINANCIAL STRUCTURE</div>

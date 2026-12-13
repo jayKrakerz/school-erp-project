@@ -129,7 +129,7 @@
 }
 
 [data-theme='dark'] .form-group input,
-[data-theme='dark'] .form-group select,
+[data-theme='dark'] .form-group .select-trigger,
 [data-theme='dark'] .form-group textarea {
     background: rgba(15, 23, 42, 0.2);
     border-color: rgba(255, 255, 255, 0.1);
@@ -410,7 +410,7 @@ h6 {
 
 /* Plain form fields match the rest of the app. :where() adds no specificity, so
    any existing class or inline style still wins. Printed report pages are excluded. */
-:where(.content-area, .modal, .dropdown-menu) :where(input:not([type='checkbox'], [type='radio'], [type='color'], [type='file'], [type='range']), select, textarea):where(:not(.report-editor *)) {
+:where(.content-area, .modal, .dropdown-menu) :where(input:not([type='checkbox'], [type='radio'], [type='color'], [type='file'], [type='range']), .select-trigger:not(.btn), textarea):where(:not(.report-editor *)) {
     padding: 10px 12px;
     border: 1px solid var(--border-color);
     border-radius: 10px;
@@ -581,7 +581,7 @@ h6 {
 }
 
 #login-screen .login-card input,
-#login-screen .login-card select {
+#login-screen .login-card .select-trigger {
     background: rgba(255, 255, 255, 0.96);
     color: #0f172a;
     border-color: rgba(255, 255, 255, 0.35);
@@ -678,7 +678,7 @@ p a:hover {
 }
 
 .form-group input,
-.form-group select,
+.form-group .select-trigger,
 .form-group textarea {
     width: 100%;
     padding: 12px 16px;
@@ -691,7 +691,7 @@ p a:hover {
 }
 
 .form-group input:focus,
-.form-group select:focus,
+.form-group .select-trigger:focus,
 .form-group textarea:focus {
     border-color: var(--accent);
     outline: none;
@@ -1442,7 +1442,7 @@ p a:hover {
 .ui-pagination__controls, .ui-pagination__pages, .ui-pagination__size { display: flex; align-items: center; gap: 7px; }
 .ui-pagination__size { margin-right: 6px; color: var(--text-muted); font-size: 12px; font-weight: 700; }
 
-.ui-pagination__size select,
+.ui-pagination__size .select-trigger,
 .ui-pagination__button {
     height: 38px;
     color: var(--text-main);
@@ -1452,11 +1452,11 @@ p a:hover {
     font: inherit;
 }
 
-.ui-pagination__size select { min-width: 64px; padding: 0 9px; cursor: pointer; }
+.ui-pagination__size .select-trigger { min-width: 64px; padding: 0 9px; cursor: pointer; }
 .ui-pagination__button { display: grid; min-width: 38px; padding: 0 9px; place-items: center; cursor: pointer; font-size: 13px; font-weight: 700; }
 .ui-pagination__button:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); background: var(--accent-glow); }
 .ui-pagination__button[aria-current='page'] { color: #fff; border-color: var(--accent); background: var(--accent-fill); box-shadow: 0 4px 12px var(--accent-glow); }
-.ui-pagination__button:disabled, .ui-pagination__size select:disabled { cursor: not-allowed; opacity: 0.45; }
+.ui-pagination__button:disabled, .ui-pagination__size .select-trigger:disabled { cursor: not-allowed; opacity: 0.45; }
 
 .ui-skeleton {
     display: block;
@@ -1487,7 +1487,7 @@ p a:hover {
 .ui-card-skeleton { display: grid; gap: 13px; min-height: 170px; padding: 20px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 20px; }
 .ui-card-skeleton__icon { width: 42px; height: 42px; border-radius: 14px; }
 
-:is(.ui-toast__action, .ui-toast__close, .ui-confirm button, .ui-pagination button, .ui-pagination select):focus-visible {
+:is(.ui-toast__action, .ui-toast__close, .ui-confirm button, .ui-pagination button, .ui-pagination .select-trigger):focus-visible {
     outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
     outline-offset: 2px;
 }
@@ -2728,7 +2728,7 @@ html, body {
 
   /* Form spacing */
   .form-group { margin-bottom: 16px !important; }
-  input, select, textarea { font-size: 16px !important; } /* 16px stops iOS zooming in */
+  input, textarea { font-size: 16px !important; } /* 16px stops iOS zooming in */
 
   /* Utility classes */
   .mobile-hide { display: none !important; }
@@ -3186,7 +3186,7 @@ img, video, iframe {
 }
 
 .expense-summary-card h3,
-.expense-filter-card label span {
+.expense-filter-card label > span {
     color: var(--text-muted);
     font-size: 11px;
     font-weight: 900;
@@ -3229,7 +3229,7 @@ img, video, iframe {
 }
 
 .expense-filter-card input,
-.expense-filter-card select {
+.expense-filter-card .select-trigger {
     min-height: 44px;
     width: 100%;
     border-radius: 14px;
@@ -4075,4 +4075,166 @@ button.dashboard-kpi:hover {
 .fee-table input {
     width: 100%;
     max-width: 120px;
+}
+
+/* Custom dropdown (components/ui/Select.jsx) */
+.select-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    text-align: left;
+    cursor: pointer;
+}
+
+.form-group .select-trigger,
+.select-trigger.btn-block {
+    width: 100%;
+}
+
+.select-trigger:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.select-label {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+}
+
+.select-label > span {
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.select-sizer {
+    height: 0;
+    visibility: hidden;
+}
+
+.select-arrow {
+    flex-shrink: 0;
+    opacity: 0.7;
+    transition: transform 160ms ease-out;
+}
+
+.select-trigger[aria-expanded='true'] .select-arrow {
+    transform: rotate(180deg);
+}
+
+/* Carries the value in forms and lets the browser enforce "required". */
+.select-native {
+    position: absolute !important;
+    width: 1px !important;
+    min-width: 0 !important;
+    height: 1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.select-popup {
+    position: fixed;
+    z-index: 13000;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--bg-solid);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-main);
+    font-size: 14px;
+    animation: selectIn 140ms ease-out;
+}
+
+@keyframes selectIn {
+    from { opacity: 0; transform: translateY(-4px); }
+}
+
+.select-popup ul {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+}
+
+.select-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 38px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.select-option[data-active='true'] {
+    background: var(--accent-glow);
+}
+
+.select-option[aria-selected='true'] {
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.select-option[aria-disabled='true'] {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.select-option svg {
+    flex-shrink: 0;
+}
+
+.select-group {
+    padding: 10px 10px 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.select-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-muted);
+}
+
+.select-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 0 !important;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text-main);
+    font: inherit;
+}
+
+@media (pointer: coarse) {
+    .select-option {
+        min-height: 44px;
+    }
+}
+
+/* These sit inside small uppercase labels; the choices themselves should read normally. */
+label .select-trigger:not(.btn) {
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
 }

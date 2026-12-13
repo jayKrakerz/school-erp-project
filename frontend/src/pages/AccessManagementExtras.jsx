@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Clipboard, History, MailPlus, RefreshCw, ShieldCheck, UserX } from 'lucide-react';
 import { useFeedback } from '../context/FeedbackContext';
 import { backendRequest } from '../services/apiClient';
+import Select from '../components/ui/Select';
 
 export default function AccessManagementExtras({ backendUrl, token, classes = [] }) {
   const { toast, confirm } = useFeedback();
@@ -59,8 +60,8 @@ export default function AccessManagementExtras({ backendUrl, token, classes = []
         <form onSubmit={invite} className="form-grid">
           <div className="form-group"><label htmlFor="invite-name">Name</label><input id="invite-name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
           <div className="form-group"><label htmlFor="invite-email">Email</label><input id="invite-email" type="email" required value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /></div>
-          <div className="form-group"><label htmlFor="invite-role">Role</label><select id="invite-role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedClass: '' })}><option>TEACHER</option><option>ACCOUNTANT</option></select></div>
-          {form.role === 'TEACHER' && <div className="form-group"><label htmlFor="invite-class">Assigned class</label><select id="invite-class" value={form.assignedClass} onChange={e => setForm({ ...form, assignedClass: e.target.value })}><option value="">Select class</option>{classes.map(name => <option key={name}>{name}</option>)}</select></div>}
+          <div className="form-group"><label htmlFor="invite-role">Role</label><Select id="invite-role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value, assignedClass: '' })}><option>TEACHER</option><option>ACCOUNTANT</option></Select></div>
+          {form.role === 'TEACHER' && <div className="form-group"><label htmlFor="invite-class">Assigned class</label><Select id="invite-class" value={form.assignedClass} onChange={e => setForm({ ...form, assignedClass: e.target.value })}><option value="">Select class</option>{classes.map(name => <option key={name}>{name}</option>)}</Select></div>}
           <button className="btn btn-primary" type="submit"><Clipboard size={15} /> Create & Copy Link</button>
         </form>
         <div className="access-record-list">

@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import Select from './Select';
 
 const pageWindow = (page, totalPages) => {
   const start = Math.max(1, Math.min(page - 2, totalPages - 4));
@@ -30,14 +31,14 @@ export default function Pagination({
         {onPageSizeChange && (
           <label className="ui-pagination__size">
             <span>Rows</span>
-            <select
+            <Select
               value={pageSize}
               disabled={disabled}
               aria-label="Rows per page"
               onChange={(event) => onPageSizeChange(Number(event.target.value))}
             >
               {pageSizeOptions.map((size) => <option key={size} value={size}>{size}</option>)}
-            </select>
+            </Select>
           </label>
         )}
         <button

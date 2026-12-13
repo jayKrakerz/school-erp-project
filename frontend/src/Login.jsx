@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useBranding } from './context/BrandingContext';
 import { ArrowLeft } from 'lucide-react';
+import Select from './components/ui/Select';
 
 const DEFAULT_CLASSES = [
   'CRECHE', 'NURSERY 1A', 'NURSERY 1B', 'NURSERY 2A', 'NURSERY 2B',
@@ -383,7 +384,7 @@ export default function Login({ onLogin, onSignup, onRegisterInstitution, settin
               </div>
               <div className="form-group">
                 <label htmlFor="account-role">Account Role</label>
-                <select
+                <Select
                   id="account-role"
                   value={role}
                   onChange={e => { setRole(e.target.value); setAssignedClass(''); }}
@@ -392,12 +393,12 @@ export default function Login({ onLogin, onSignup, onRegisterInstitution, settin
                 >
                   <option value="ACCOUNTANT">Accountant</option>
                   <option value="TEACHER">Teacher</option>
-                </select>
+                </Select>
               </div>
               {role === 'TEACHER' && (
                 <div className="form-group">
                   <label htmlFor="assigned-class">Assigned Class</label>
-                  <select
+                  <Select
                     id="assigned-class"
                     value={assignedClass}
                     onChange={e => setAssignedClass(e.target.value)}
@@ -407,7 +408,7 @@ export default function Login({ onLogin, onSignup, onRegisterInstitution, settin
                   >
                     <option value="">Select your class...</option>
                     {getClassOptions().map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  </Select>
                 </div>
               )}
             </>

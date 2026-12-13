@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RotateCcw, Plus, Minus, Palette, Type, Bold, Italic, Underline } from 'lucide-react';
+import Select from './ui/Select';
 
 const COLORS = [
   '#ffffff', '#000000', '#f8fafc', '#e2e8f0', '#94a3b8', '#64748b', '#334155', '#1e293b',
@@ -373,13 +374,13 @@ export default function EditableTable({
                 <button onClick={() => toggleStyle('fontWeight', '900', '700')} style={styleBtn()}><Bold size={14} /></button>
                 <button onClick={() => toggleStyle('fontStyle', 'italic', 'normal')} style={styleBtn()}><Italic size={14} /></button>
                 <button onClick={() => toggleStyle('textDecoration', 'underline', 'none')} style={styleBtn()}><Underline size={14} /></button>
-                <select 
+                <Select 
                   style={{ flex: 1.5, fontSize: '11px', padding: '2px', border: '1px solid #ddd', borderRadius: '3px' }}
                   onChange={(e) => applyStyleToSelection('fontSize', e.target.value)}
                   value={selection ? (contextMenu.ri === -1 ? tableData.headers[contextMenu.ci].fontSize : tableData.rows[contextMenu.ri].cells[contextMenu.ci].fontSize) : '12px'}
                 >
                   {FONT_SIZES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
+                </Select>
               </div>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' }}>
                 <div style={{ position: 'relative', width: '40px', height: '25px', borderRadius: '4px', border: '1px solid #ddd', overflow: 'hidden', background: selection ? (contextMenu.ri === -1 ? tableData.headers[contextMenu.ci].color : tableData.rows[contextMenu.ri].cells[contextMenu.ci].color) || '#000' : '#000' }}>

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Search, Users, BarChart2, UserCheck, UserX, Clock3, Percent, Check, X, Save, Undo2 } from 'lucide-react';
 import { useFeedback } from '../context/FeedbackContext';
+import Select from '../components/ui/Select';
 
 export default function Attendance({ 
   students = [], 
@@ -223,7 +224,7 @@ export default function Attendance({
           />
 
           {userRole !== 'TEACHER' ? (
-            <select
+            <Select
               aria-label="Class"
               value={selectedClass}
               onChange={e => setSelectedClass(e.target.value)}
@@ -235,7 +236,7 @@ export default function Attendance({
                   {c} ({students.filter(s => (s.class || '').toUpperCase().replace(/\s+/g, '') === c.toUpperCase().replace(/\s+/g, '')).length})
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             <div className="btn btn-secondary" style={{ pointerEvents: 'none', background: 'var(--bg-card)', fontWeight: 700 }}>
               Class: {selectedClass || assignedClass}

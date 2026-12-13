@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Printer, Calendar, Pencil, Trash2, Utensils, Save, X } from 'lucide-react';
 import { usePagination, useUrlFilters } from '../workflows/finance';
 import { useFeedback } from '../context/FeedbackContext';
+import Select from '../components/ui/Select';
 
 const DEFAULT_FEEDING_FEE = 5;
 
@@ -351,7 +352,7 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
         </div>
       </div>
 
-      <div className="card no-print" style={{ padding: '12px 16px', marginBottom: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}><label>History class <select value={filters.class} onChange={e => setFilters(previous => ({ ...previous, class: e.target.value, page: '1' }))}><option value="">All classes</option>{(classes || []).map(item => <option key={item}>{item}</option>)}</select></label><span style={{ marginLeft: 'auto', fontSize: '12px' }}>Expected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.numStudents || 0) * Number(record.feePerStudent ?? feedingConfig[record.class] ?? DEFAULT_FEEDING_FEE), 0).toFixed(2)} · Collected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.totalIncome || 0), 0).toFixed(2)}</span></div>
+      <div className="card no-print" style={{ padding: '12px 16px', marginBottom: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}><label>History class <Select value={filters.class} onChange={e => setFilters(previous => ({ ...previous, class: e.target.value, page: '1' }))}><option value="">All classes</option>{(classes || []).map(item => <option key={item}>{item}</option>)}</Select></label><span style={{ marginLeft: 'auto', fontSize: '12px' }}>Expected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.numStudents || 0) * Number(record.feePerStudent ?? feedingConfig[record.class] ?? DEFAULT_FEEDING_FEE), 0).toFixed(2)} · Collected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.totalIncome || 0), 0).toFixed(2)}</span></div>
 
       <div className="feeding-table-wrapper table-responsive">
 
@@ -372,13 +373,13 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
               {/* ── NEW ENTRY ROW ── */}
               <tr style={{ background: 'var(--accent-glow)', borderBottom: '2px solid var(--accent)' }}>
                 <td style={{ padding: '10px 14px' }}>
-                   <select aria-label="Class" value={newEntry.class}
+                   <Select aria-label="Class" value={newEntry.class}
                     onChange={e => setNewEntry({ ...newEntry, class: e.target.value, numStudents: '', creditStudentSids: [] })}
                     aria-invalid={Boolean(entryTouched && errors.class)}
                     style={{ ...cellInput, width: '150px' }}>
                     <option value="">Select Class</option>
                     {(classes || []).map(c => <option key={c} value={c}>{c}</option>)}
-                   </select>
+                   </Select>
                    {entryTouched && errors.class && <div role="alert" style={{ color: 'var(--danger)', fontSize: '11px', marginTop: '5px' }}>{errors.class}</div>}
                 </td>
                 <td style={{ padding: '10px 14px' }}>

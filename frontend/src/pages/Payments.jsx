@@ -7,6 +7,7 @@ import { usePagination, useUrlFilters } from '../workflows/finance';
 import { useFeedback } from '../context/FeedbackContext';
 import { backendRequest } from '../services/apiClient';
 import { isCurrentTermPayment, termLabel } from '../utils/fees';
+import Select from '../components/ui/Select';
 
 applyPlugin(jsPDF);
 
@@ -234,11 +235,11 @@ export default function Payments({
         <div className="toolbar-group no-print" style={{ flexWrap: 'wrap', gap: '8px' }}>
           {visibleSelectedPayments.length > 0 && (
             <>
-              <select aria-label="Receipt layout" className="btn btn-secondary" value={receiptLayout} onChange={e => setReceiptLayout(e.target.value)}>
+              <Select aria-label="Receipt layout" className="btn btn-secondary" value={receiptLayout} onChange={e => setReceiptLayout(e.target.value)}>
                 <option value="A5">A5 Single</option>
                 <option value="A4-DOUBLE">A4 Double</option>
                 <option value="A4-QUAD">A4 Quad</option>
-              </select>
+              </Select>
               <button className="btn btn-primary" onClick={printSelectedReceipts}>
                 <CheckSquare size={16} aria-hidden="true" /> Print {visibleSelectedPayments.length}
               </button>
@@ -290,18 +291,18 @@ export default function Payments({
             />
             <Search className="search-icon" size={18} aria-hidden="true" />
           </div>
-          <select aria-label="Time period" className="btn btn-outline" value={filter} onChange={e => setUrlFilters(previous => ({ ...previous, period: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
+          <Select aria-label="Time period" className="btn btn-outline" value={filter} onChange={e => setUrlFilters(previous => ({ ...previous, period: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
             <option value="all">Time: All Time</option>
             <option value="term">Time: This Term</option>
             <option value="today">Time: Today</option>
             <option value="week">Time: This Week</option>
             <option value="month">Time: This Month</option>
-          </select>
-          <select aria-label="Sort payments" className="btn btn-outline" value={sortBy} onChange={e => setUrlFilters(previous => ({ ...previous, sort: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
+          </Select>
+          <Select aria-label="Sort payments" className="btn btn-outline" value={sortBy} onChange={e => setUrlFilters(previous => ({ ...previous, sort: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
             <option value="newest">Sort: Newest First</option>
             <option value="oldest">Sort: Oldest First</option>
             <option value="amount">Sort: Highest Amount</option>
-          </select>
+          </Select>
         </div>
       </div>
 

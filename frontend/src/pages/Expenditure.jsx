@@ -3,6 +3,7 @@ import { Plus, DollarSign, Calendar, Tag, UserCheck, Printer, Search, ReceiptTex
 import ProfitLoss from './ProfitLoss';
 import { financeRequest, usePagination, useUrlFilters } from '../workflows/finance';
 import { useFeedback } from '../context/FeedbackContext';
+import Select from '../components/ui/Select';
 
 export default function Expenditure({ 
     expenditures = [], 
@@ -232,12 +233,12 @@ export default function Expenditure({
                         </label>
                         <label>
                             <span>Category</span>
-                            <select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}>
+                            <Select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })}>
                                 <option value="">All categories</option>
                                 {[...new Set([...categories, ...expenseState.map(exp => exp.category).filter(Boolean)])].map(category => <option key={category} value={category}>{category}</option>)}
-                            </select>
+                            </Select>
                         </label>
-                        <label><span>Approval</span><select value={filters.approval} onChange={e => setFilters(previous => ({ ...previous, approval: e.target.value, page: '1' }))}><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option></select></label>
+                        <label><span>Approval</span><Select value={filters.approval} onChange={e => setFilters(previous => ({ ...previous, approval: e.target.value, page: '1' }))}><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option></Select></label>
                         <button type="button" className="btn btn-secondary" disabled={!hasFilters} onClick={() => setFilters({ search: '', startDate: '', endDate: '', category: '', approval: '', page: '1' })}>Clear</button>
                     </div>
 
@@ -327,9 +328,9 @@ export default function Expenditure({
                             </div>
                             <div className="form-group mb-3">
                                 <label htmlFor="expense-category"><Tag size={14} /> Category</label>
-                                <select id="expense-category" value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} required>
+                                <Select id="expense-category" value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} required>
                                     {categories.map(c => <option key={c} value={c}>{c}</option>)}
-                                </select>
+                                </Select>
                             </div>
                             <div className="form-group mb-3">
                                 <label htmlFor="expense-description">Description/Item</label>
@@ -343,10 +344,10 @@ export default function Expenditure({
                                 <label htmlFor="expense-approver"><UserCheck size={14} /> Approved By</label>
                                 <input id="expense-approver" type="text" placeholder="Manager/Admin Name" value={formData.approvedBy} onChange={e => setFormData({...formData, approvedBy: e.target.value})} required />
                             </div>
-                            <div className="form-group mb-3"><label htmlFor="expense-status"><UserCheck size={14} /> Approval status</label><select id="expense-status" value={formData.approvalStatus} onChange={e => setFormData({...formData, approvalStatus: e.target.value})}><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></div>
+                            <div className="form-group mb-3"><label htmlFor="expense-status"><UserCheck size={14} /> Approval status</label><Select id="expense-status" value={formData.approvalStatus} onChange={e => setFormData({...formData, approvalStatus: e.target.value})}><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></Select></div>
                             <div className="form-group mb-3"><label htmlFor="expense-attachment"><Paperclip size={14} /> Evidence attachment</label><input id="expense-attachment" type="file" accept="image/*,.pdf,.doc,.docx" onChange={e => setFormData({...formData, attachment: e.target.files?.[0] || null})} />{(formData.attachment || editing?.attachmentMetadata) && <small>{formData.attachment?.name || editing.attachmentMetadata.name} · {Math.round((formData.attachment?.size || editing.attachmentMetadata.size || 0) / 1024)} KB</small>}</div>
                             <label style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' }}><input type="checkbox" checked={formData.recurring} onChange={e => setFormData({...formData, recurring: e.target.checked})} /> Create recurring rule</label>
-                            {formData.recurring && <div className="form-group mb-3"><label>Frequency</label><select aria-label="Frequency" value={formData.frequency} onChange={e => setFormData({...formData, frequency: e.target.value})}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>{!backendUrl && <small>Backend connection is required to persist this rule.</small>}</div>}
+                            {formData.recurring && <div className="form-group mb-3"><label>Frequency</label><Select aria-label="Frequency" value={formData.frequency} onChange={e => setFormData({...formData, frequency: e.target.value})}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></Select>{!backendUrl && <small>Backend connection is required to persist this rule.</small>}</div>}
                             {saveError && <p role="alert" style={{ color: 'var(--danger)', fontSize: '13px', margin: '0 0 12px' }}>{saveError}</p>}
                             <button type="submit" className="btn btn-primary btn-block" disabled={isSaving}>{isSaving ? 'SAVING...' : editing ? 'SAVE CHANGES' : 'SAVE TRANSACTION'}</button>
                         </form>

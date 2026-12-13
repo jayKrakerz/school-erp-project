@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { backendRequest } from '../services/apiClient';
 import { useFeedback } from '../context/FeedbackContext';
+import Select from '../components/ui/Select';
 
 // ─────────────────────────────────────────────
 // CONSTANTS & HELPERS
@@ -607,12 +608,12 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
           ) : (
             <div>
               <label style={{ display: 'block', marginBottom: 8, fontWeight: 700, fontSize: 13 }}>Attendance Status</label>
-              <select aria-label="Attendance Status" value={status} onChange={e => setStatus(e.target.value)} style={{ width: '100%', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontWeight: 700, marginBottom: 16 }}>
+              <Select aria-label="Attendance Status" value={status} onChange={e => setStatus(e.target.value)} style={{ width: '100%', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontWeight: 700, marginBottom: 16 }}>
                 <option value="present">Present</option>
                 <option value="late">Late</option>
                 <option value="absent">Absent</option>
                 <option value="excused">Excused</option>
-              </select>
+              </Select>
 
               {gpsCoords && (
                 <div style={{ padding: '10px 14px', background: '#10b98122', borderRadius: 10, marginBottom: 12, fontSize: 12, fontWeight: 700, color: 'var(--success)' }}>
@@ -680,13 +681,13 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
           <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>{isAdmin ? 'All Staff Attendance Log' : 'My Attendance History'}</h3>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {isAdmin && <input aria-label="Search staff" placeholder="Search staff..." value={adminFilter} onChange={e => setAdminFilter(e.target.value)} style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />}
-            <select value={filter} onChange={e => setFilter(e.target.value)} style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
+            <Select value={filter} onChange={e => setFilter(e.target.value)} style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
               <option value="all">All Statuses</option>
               <option value="present">Present</option>
               <option value="late">Late</option>
               <option value="absent">Absent</option>
               <option value="excused">Excused</option>
-            </select>
+            </Select>
           </div>
         </div>
         <div style={{ overflowX: 'auto' }}>
@@ -818,9 +819,9 @@ function LessonNotesTab({ user, staffId, staffName, lessonNotes, setLessonNotes,
             ))}
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Term</label>
-              <select aria-label="Term" value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
+              <Select aria-label="Term" value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
                 <option>Term 1</option><option>Term 2</option><option>Term 3</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Week *</label>
@@ -969,9 +970,9 @@ function ExamQuestionsTab({ user, staffId, staffName, staffQuestions, setStaffQu
             ))}
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Term</label>
-              <select aria-label="Term" value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
+              <Select aria-label="Term" value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
                 <option>Term 1</option><option>Term 2</option><option>Term 3</option>
-              </select>
+              </Select>
             </div>
           </div>
           <div style={{ marginTop: 12 }}>
@@ -1073,20 +1074,20 @@ function SubmissionsTab({ user, staff, staffId, lessonNotes, staffQuestions }) {
       <SectionTitle icon={FileText} title="My Submissions" subtitle="Full history of all your lesson notes and examination question submissions." />
       <Card>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
-          <select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
+          <Select value={typeFilter} onChange={e => setTypeFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
             <option value="all">All Types</option>
             <option value="Lesson Note">Lesson Notes</option>
             <option value="Midterm Questions">Midterm Questions</option>
             <option value="End-Term Questions">End-Term Questions</option>
-          </select>
-          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
+          </Select>
+          <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
             <option value="all">All Statuses</option>
             <option value="submitted">Submitted</option>
             <option value="pending">Pending (legacy)</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
             <option value="revision">Needs Revision</option>
-          </select>
+          </Select>
           <div style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 700, opacity: 0.6, alignSelf: 'center' }}>
             {filtered.length} record(s)
           </div>
@@ -1343,10 +1344,10 @@ function TasksTab({ user, staffId, staffTasks, setStaffTasks, syncWithBackend, i
           <input aria-label="Task title *" placeholder="Task title *" value={newTask.title} onChange={e => setNewTask(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
           <textarea aria-label="Description (optional)" placeholder="Description (optional)..." value={newTask.description} onChange={e => setNewTask(p => ({ ...p, description: e.target.value }))} rows={2} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, resize: 'vertical', boxSizing: 'border-box' }} />
           {isAdmin && staff.length > 0 && (
-            <select value={newTask.assignTo} onChange={e => setNewTask(p => ({ ...p, assignTo: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
+            <Select value={newTask.assignTo} onChange={e => setNewTask(p => ({ ...p, assignTo: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
               <option value="">-- Select Staff Member --</option>
               {staff.map(s => <option key={s.id} value={s.id}>{s.name}{s.email ? ` (${s.email})` : ''}</option>)}
-            </select>
+            </Select>
           )}
           <input type="date" value={newTask.dueDate} onChange={e => setNewTask(p => ({ ...p, dueDate: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
 
@@ -1546,19 +1547,19 @@ function AwardsTab({ staffId, staffName, staffAwards, setStaffAwards, syncWithBa
           <Card>
             <h3 style={{ margin: '0 0 16px', fontWeight: 800, fontSize: 16 }}>Grant Award</h3>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Award Type</label>
-            <select aria-label="Award Type" value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
+            <Select aria-label="Award Type" value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
               {AWARD_TYPES.map(a => <option key={a}>{a}</option>)}
-            </select>
+            </Select>
             {form.title === 'Custom...' && (
               <input aria-label="Custom award title" placeholder="Custom award title..." value={form.customTitle} onChange={e => setForm(p => ({ ...p, customTitle: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
             )}
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Recipient</label>
-            <select aria-label="Recipient" value={form.recipientId} onChange={e => {
+            <Select aria-label="Recipient" value={form.recipientId} onChange={e => {
               const s = staff.find(x => x.id === e.target.value);
               setForm(p => ({ ...p, recipientId: e.target.value, recipientName: s?.name || '' }));
             }} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
               {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            </Select>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Reason</label>
             <textarea aria-label="Reason" value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Why this award is being given..." style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', marginBottom: 10, boxSizing: 'border-box' }} />
             <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 12, boxSizing: 'border-box' }} />
@@ -1711,21 +1712,21 @@ function ReviewCenterTab({ lessonNotes, setLessonNotes, staffQuestions, setStaff
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
-        <select value={docType} onChange={e => setDocType(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
+        <Select value={docType} onChange={e => setDocType(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
           <option value="all">All Types</option>
           <option value="Lesson Note">Lesson Notes</option>
           <option value="Midterm Questions">Midterm Questions</option>
           <option value="End-Term Questions">End-Term Questions</option>
           <option value="Task Document">Task Documents</option>
-        </select>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
+        </Select>
+        <Select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
           <option value="all">All Statuses</option>
           <option value="submitted">Submitted</option>
           <option value="pending">Pending (legacy)</option>
           <option value="approved">Approved</option>
           <option value="rejected">Rejected</option>
           <option value="revision">Needs Revision</option>
-        </select>
+        </Select>
         <span style={{ marginLeft: 'auto', fontWeight: 700, opacity: 0.5, fontSize: 13, alignSelf: 'center' }}>{filtered.length} record(s)</span>
       </div>
 
@@ -1884,10 +1885,10 @@ function AdminPerformanceTab({ staff, staffAttendance, lessonNotes, staffQuestio
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
         <input aria-label="Filter by department" placeholder="Filter by department..." value={deptFilter} onChange={e => setDeptFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />
         <input aria-label="Filter by role" placeholder="Filter by role..." value={roleFilter} onChange={e => setRoleFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />
-        <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
+        <Select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
           <option value="score">Sort by Score</option>
           <option value="name">Sort by Name</option>
-        </select>
+        </Select>
       </div>
 
       <Card>
@@ -1947,12 +1948,12 @@ function AdminPerformanceTab({ staff, staffAttendance, lessonNotes, staffQuestio
             <h3 style={{ margin: '0 0 4px', fontWeight: 900, fontSize: 18 }}>Disciplinary Action</h3>
             <p style={{ margin: '0 0 18px', opacity: 0.6, fontSize: 13 }}>{selected.name}</p>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 6 }}>Action Type</label>
-            <select aria-label="Action Type" value={discForm.type} onChange={e => setDiscForm(p => ({ ...p, type: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 12 }}>
+            <Select aria-label="Action Type" value={discForm.type} onChange={e => setDiscForm(p => ({ ...p, type: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 12 }}>
               <option>Warning</option>
               <option>Performance Improvement Plan</option>
               <option>Training Recommendation</option>
               <option>Formal Caution</option>
-            </select>
+            </Select>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 6 }}>Reason *</label>
             <textarea aria-label="Reason" value={discForm.reason} onChange={e => setDiscForm(p => ({ ...p, reason: e.target.value }))} rows={3} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', boxSizing: 'border-box', marginBottom: 12 }} placeholder="Detailed reason for action..." />
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 6 }}>Review Date</label>

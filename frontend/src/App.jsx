@@ -31,6 +31,7 @@ import { useFeedback } from './context/FeedbackContext';
 import StudentRegisterModal from './components/StudentRegisterModal';
 import Pagination from './components/ui/Pagination';
 import usePagination from './hooks/usePagination';
+import Select from './components/ui/Select';
 
 applyPlugin(jsPDF);
 
@@ -352,7 +353,7 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState({ GHS: 1 });
 
   const CURRENCY_SYMBOLS = {
-    GHS: '₵', USD: '$', EUR: '€', GBP: '£', NGN: '₦',
+    GHS: 'GH₵', USD: '$', EUR: '€', GBP: '£', NGN: '₦',
     CAD: 'C$', AUD: 'A$', JPY: '¥', CNY: '元'
   };
 
@@ -739,7 +740,7 @@ export default function App() {
         if (changed('staff')) setStaff(data.staff || []);
         if (changed('activity_log')) setActivityLog(data.activity_log || []);
         if (changed('attendance')) setAttendance(data.attendance || {});
-        if (changed('currency')) setCurrencyCode(data.currency || 'GHS');
+        if (changed('currency')) setCurrencyCode(data.currency in CURRENCY_SYMBOLS ? data.currency : 'GHS');
         if (changed('feeConfig') && !isEditingFeeConfig.current) setFeeConfig(data.feeConfig || {});
         if (changed('schoolInfo') && data.schoolInfo) setSchoolInfo(data.schoolInfo);
         if (changed('expenditures')) setExpenditures(data.expenditures || []);
@@ -2833,7 +2834,7 @@ export default function App() {
             <Search className="search-icon" size={18} />
           </div>
           <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <select
+            <Select
               className="btn btn-secondary"
               aria-label="Display currency"
               style={{ width: 'auto', borderRadius: '12px', fontWeight: 700, height: '44px', fontSize: '12px', padding: '0 10px' }}
@@ -2843,7 +2844,7 @@ export default function App() {
               <option value="GHS">GH₵</option>
               <option value="USD">$</option>
               <option value="GBP">£</option>
-            </select>
+            </Select>
             <button
               className="btn btn-icon btn-secondary theme-toggle"
               onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
@@ -3020,39 +3021,39 @@ export default function App() {
                       <div id="student-filter-menu" className="dropdown-menu hidden" style={{ width: '260px', padding: '15px' }}>
                         {user?.role !== 'TEACHER' && (
                           <div className="form-group mb-1">
-                            <label style={{ color: 'var(--text-main)' }}>Filter by Class</label>
-                            <select aria-label="Filter by Class" className="btn-block" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
+                            <label>Filter by Class</label>
+                            <Select aria-label="Filter by Class" className="btn-block" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
                               <option value="">All Classes</option>
                               {Array.from(new Set([...(allClasses || []), ...students.map(s => (s.class || '').trim()).filter(Boolean)])).map(c => (
                                 <option key={c} value={c}>{c}</option>
                               ))}
                               {graduates.length > 0 && <option value={GRADUATES_FILTER}>Graduates ({graduates.length})</option>}
-                            </select>
+                            </Select>
 
                           </div>
                         )}
                         <div className="form-group mb-1">
                           <label>Filter by Gender</label>
-                          <select aria-label="Filter by Gender" className="btn-block" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
+                          <Select aria-label="Filter by Gender" className="btn-block" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
                             <option value="all">All Genders</option>
                             <option value="M">Male</option>
                             <option value="F">Female</option>
-                          </select>
+                          </Select>
                         </div>
                         {canSeeFees && <div className="form-group mb-1">
                           <label>Filter by Fees</label>
-                          <select aria-label="Filter by Fees" className="btn-block" value={arrearsFilter} onChange={(e) => setArrearsFilter(e.target.value)}>
+                          <Select aria-label="Filter by Fees" className="btn-block" value={arrearsFilter} onChange={(e) => setArrearsFilter(e.target.value)}>
                             <option value="all">All Records</option>
                             <option value="previous">Previous Arrears</option>
                             <option value="current">Current Outstanding</option>
-                          </select>
+                          </Select>
                         </div>}
                         <div className="form-group mb-1">
                           <label>Sort By</label>
-                          <select aria-label="Sort By" className="btn-block" value={studentSort} onChange={(e) => setStudentSort(e.target.value)}>
+                          <Select aria-label="Sort By" className="btn-block" value={studentSort} onChange={(e) => setStudentSort(e.target.value)}>
                             <option value="name">Name A-Z</option>
                             <option value="sid">Student ID</option>
-                          </select>
+                          </Select>
                         </div>
                       </div>
                     </div>
@@ -3418,7 +3419,7 @@ export default function App() {
                         )}
                         {user?.role !== 'TEACHER' && (
                           <div className="form-group" style={{ margin: 0 }}>
-                              <select aria-label="Filter reports by class"
+                              <Select aria-label="Filter reports by class"
                                 className="btn btn-secondary"
                                 value={studentFilter}
                                 onChange={(e) => setStudentFilter(e.target.value)}
@@ -3433,7 +3434,7 @@ export default function App() {
                               >
                                 <option value="">All Classes</option>
                               {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
+                            </Select>
                           </div>
                         )}
                         {user?.role === 'TEACHER' && (
@@ -3650,7 +3651,7 @@ export default function App() {
                     <div className="flex-between mb-1">
                       <h1>Recycle Bin</h1>
                       <div className="flex-gap">
-                        <select aria-label="Recycle bin category"
+                        <Select aria-label="Recycle bin category"
                           className="btn btn-outline"
                           style={{ width: 'auto' }}
                           value={trashCategory}
@@ -3658,7 +3659,7 @@ export default function App() {
                         >
                           <option value="STUDENT">Deleted Students</option>
                           <option value="PAYMENT">Deleted Payments</option>
-                        </select>
+                        </Select>
                         <button className="btn btn-secondary" disabled={!deleted.some(item => item?.type === trashCategory)} onClick={async () => {
                           const toRestore = deleted.filter(item => item.type === trashCategory);
                           const results = await Promise.all(toRestore.map(restoreDeletedItem));
@@ -3816,7 +3817,7 @@ export default function App() {
                             </div>
                             <div className="form-group">
                               <label>Current Term</label>
-                              <select aria-label="Current Term"
+                              <Select aria-label="Current Term"
                                 value={schoolInfo.term}
                                 onChange={e => {
                                   const nextSchoolInfo = { ...schoolInfo, term: e.target.value };
@@ -3829,7 +3830,7 @@ export default function App() {
                                 <option>TERM 1</option>
                                 <option>TERM 2</option>
                                 <option>TERM 3</option>
-                              </select>
+                              </Select>
                             </div>
                           </div>}
                           <div className="form-group">
@@ -3846,7 +3847,7 @@ export default function App() {
                           </div>
                           <div className="form-group">
                             <label>System Currency</label>
-                            <select aria-label="System Currency"
+                            <Select aria-label="System Currency"
                               value={currencyCode}
                               onChange={e => changeCurrency(e.target.value)}
                               className="btn-block"
@@ -3855,7 +3856,7 @@ export default function App() {
                               {Object.keys(CURRENCY_SYMBOLS).map(code => (
                                 <option key={code} value={code}>{code} ({CURRENCY_SYMBOLS[code]})</option>
                               ))}
-                            </select>
+                            </Select>
                           </div>
                           <div className="form-group">
                             <label>Official School Start Time (Punctuality Policy)</label>
@@ -4242,17 +4243,17 @@ export default function App() {
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label htmlFor="student-class" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-main)' }}>Assigned Class *</label>
-                  <select id="student-class" name="class" defaultValue={editingStudent?.class || (allClasses[0] || '')} required style={{ padding: '10px' }}>
+                  <Select id="student-class" name="class" defaultValue={editingStudent?.class || (allClasses[0] || '')} required style={{ padding: '10px' }}>
                     {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label htmlFor="student-gender" style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-main)' }}>Gender *</label>
-                  <select id="student-gender" name="gender" defaultValue={editingStudent?.gender || 'M'} required style={{ padding: '10px' }}>
+                  <Select id="student-gender" name="gender" defaultValue={editingStudent?.gender || 'M'} required style={{ padding: '10px' }}>
                     <option value="M">Male</option>
                     <option value="F">Female</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
@@ -4280,11 +4281,11 @@ export default function App() {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
                     <div className="form-group" style={{ margin: 0 }}>
                       <label htmlFor="student-discount-type" style={{ fontSize: '11px', color: 'var(--text-main)' }}>Discount</label>
-                      <select id="student-discount-type" name="discountType" defaultValue={editingStudent?.discountType || 'none'} style={{ padding: '8px', fontSize: '12px' }}>
+                      <Select id="student-discount-type" name="discountType" defaultValue={editingStudent?.discountType || 'none'} style={{ padding: '8px', fontSize: '12px' }}>
                         <option value="none">None</option>
                         <option value="partial">Partial</option>
                         <option value="full">Full</option>
-                      </select>
+                      </Select>
                     </div>
                     <div className="form-group" style={{ margin: 0 }}>
                       <label htmlFor="student-discount-value" style={{ fontSize: '11px', color: 'var(--text-main)' }}>Discount Amount</label>
@@ -4332,9 +4333,9 @@ export default function App() {
               </div>
               <div className="form-group">
                 <label htmlFor="bulk-student-class">Target Class</label>
-                <select id="bulk-student-class" name="targetClass" className="btn btn-secondary" style={{ width: '100%' }}>
+                <Select id="bulk-student-class" name="targetClass" className="btn btn-secondary" style={{ width: '100%' }}>
                   {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+                </Select>
               </div>
               <div className="modal-actions">
                 <button type="button" className="btn btn-secondary" onClick={() => setShowBulkModal(false)}>Cancel</button>
@@ -4604,11 +4605,11 @@ export default function App() {
 
             <div className="modal-actions" style={{ padding: '20px', background: 'var(--bg-page)', borderTop: '1px solid var(--border-color)' }}>
               <div className="flex-grow">
-                <select className="form-select" aria-label="Receipt paper size" value={receiptPaperSize} onChange={(e) => setReceiptPaperSize(e.target.value)}>
+                <Select className="form-select" aria-label="Receipt paper size" value={receiptPaperSize} onChange={(e) => setReceiptPaperSize(e.target.value)}>
                   <option value="A5">A5 (Single Landscape)</option>
                   <option value="A4-DOUBLE">A4 (Two Receipts per Page)</option>
                   <option value="A4-QUAD">A4 (Four Receipts per Page - 2x2)</option>
-                </select>
+                </Select>
               </div>
               <button className="btn btn-secondary" onClick={() => setActiveReceipt(null)}>Close</button>
               <button className="btn btn-secondary" onClick={() => {
@@ -4807,7 +4808,7 @@ function PaymentModal({ onClose, onSave, students, currency, studentBalances, ca
           
           <div className='form-group' style={{ marginBottom: 0 }}>
             <label htmlFor='payment-student' style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px', display: 'block' }}>Select Student</label>
-            <select
+            <Select
               id='payment-student'
               style={{ width: '100%', padding: '12px 16px', borderRadius: '12px', border: '1.5px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontWeight: 600 }}
               value={formData.studentId}
@@ -4816,18 +4817,18 @@ function PaymentModal({ onClose, onSave, students, currency, studentBalances, ca
             >
               <option value=''>Choose student...</option>
               {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.class})</option>)}
-            </select>
+            </Select>
           </div>
 
           <div className='form-group' style={{ marginBottom: 0 }}>
             <label htmlFor='payment-method'>Payment Method</label>
-            <select id='payment-method' value={formData.method} onChange={e => setFormData({ ...formData, method: e.target.value })} required>
+            <Select id='payment-method' value={formData.method} onChange={e => setFormData({ ...formData, method: e.target.value })} required>
               <option value='Cash'>Cash</option>
               <option value='Mobile Money'>Mobile Money</option>
               <option value='Bank Transfer'>Bank Transfer</option>
               <option value='Card'>Card</option>
               <option value='Cheque'>Cheque</option>
-            </select>
+            </Select>
           </div>
 
           <div className='form-group' style={{ marginBottom: 0 }}>

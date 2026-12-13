@@ -7,6 +7,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { backendRequest } from '../services/apiClient';
 import { useFeedback } from '../context/FeedbackContext';
+import Select from '../components/ui/Select';
 
 const EMPTY_ROUTE = { id: '', name: '', code: '', stops: '', distance: '', travelTime: '', fee: '' };
 const EMPTY_BUS   = { id: '', reg: '', capacity: '', routeId: '', driverName: '', status: 'Active' };
@@ -620,7 +621,7 @@ export default function Transport({
                         <td>{e.pickupPoint || '—'}</td>
                         <td style={{ fontWeight: 800 }}>{currency}{route?.fee || '—'}</td>
                         <td><StatusBadge status="Active" /></td>
-                        <td><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><select aria-label={`Reassign ${student?.name || 'student'}`} value={e.routeId} onChange={event => reassignEnrollment(e, event.target.value)}>{routes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><button className="btn btn-icon btn-secondary" aria-label={`Remove ${student?.name || 'student'} from transport`} onClick={() => removeEnrollment(e)}><Trash2 size={13} /></button></div></td>
+                        <td><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Select aria-label={`Reassign ${student?.name || 'student'}`} value={e.routeId} onChange={event => reassignEnrollment(e, event.target.value)}>{routes.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><button className="btn btn-icon btn-secondary" aria-label={`Remove ${student?.name || 'student'} from transport`} onClick={() => removeEnrollment(e)}><Trash2 size={13} /></button></div></td>
                       </tr>
                     );
                   })}
@@ -632,12 +633,12 @@ export default function Transport({
       )}
 
       {tab === 'billing' && <div className="animate-fade-in card table-responsive" style={{ padding: 0 }}>
-        {invoiceState.length ? <table className="table" style={{ margin: 0 }}><thead><tr><th>Invoice</th><th>Student</th><th>Amount</th><th>Due</th><th>Status</th></tr></thead><tbody>{invoiceState.map(invoice => { const student = students.find(s => s.id === invoice.studentId); return <tr key={invoice.id}><td style={{ fontWeight: 800 }}>{invoice.number || invoice.invoiceNumber || invoice.id}</td><td>{student?.name || invoice.studentName || 'Unknown'}</td><td>{currency}{convertAmount(Number(invoice.amount || invoice.total || 0)).toLocaleString()}</td><td>{invoice.dueDate || '—'}</td><td><select value={invoice.status || 'pending'} onChange={e => updateInvoiceStatus(invoice, e.target.value)}><option value="pending">Pending</option><option value="paid">Paid</option><option value="overdue">Overdue</option><option value="void">Void</option></select></td></tr>; })}</tbody></table> : <div style={{ padding: 50, textAlign: 'center', color: 'var(--text-muted)' }}>No transport invoices available.</div>}
+        {invoiceState.length ? <table className="table" style={{ margin: 0 }}><thead><tr><th>Invoice</th><th>Student</th><th>Amount</th><th>Due</th><th>Status</th></tr></thead><tbody>{invoiceState.map(invoice => { const student = students.find(s => s.id === invoice.studentId); return <tr key={invoice.id}><td style={{ fontWeight: 800 }}>{invoice.number || invoice.invoiceNumber || invoice.id}</td><td>{student?.name || invoice.studentName || 'Unknown'}</td><td>{currency}{convertAmount(Number(invoice.amount || invoice.total || 0)).toLocaleString()}</td><td>{invoice.dueDate || '—'}</td><td><Select value={invoice.status || 'pending'} onChange={e => updateInvoiceStatus(invoice, e.target.value)}><option value="pending">Pending</option><option value="paid">Paid</option><option value="overdue">Overdue</option><option value="void">Void</option></Select></td></tr>; })}</tbody></table> : <div style={{ padding: 50, textAlign: 'center', color: 'var(--text-muted)' }}>No transport invoices available.</div>}
       </div>}
 
       {tab === 'maintenance' && <div className="animate-fade-in" style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, .7fr) minmax(320px, 1.3fr)', gap: 20 }}>
-        <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Schedule Maintenance</h3><div className="form-group"><label>Bus</label><select aria-label="Bus" value={maintenanceForm.busId} onChange={e => setMaintenanceForm(p => ({ ...p, busId: e.target.value }))}><option value="">Select bus</option>{buses.map(bus => <option key={bus.id} value={bus.id}>{bus.reg}</option>)}</select></div><div className="form-group"><label>Work required</label><textarea aria-label="Work required" rows="3" value={maintenanceForm.description} onChange={e => setMaintenanceForm(p => ({ ...p, description: e.target.value }))} /></div><div className="form-group"><label>Due date</label><input aria-label="Due date" type="date" value={maintenanceForm.dueDate} onChange={e => setMaintenanceForm(p => ({ ...p, dueDate: e.target.value }))} /></div><button className="btn btn-primary" onClick={saveMaintenance}><Wrench size={14} /> Schedule</button></div>
-        <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Maintenance Log</h3>{maintenanceRecords.length ? maintenanceRecords.map(record => { const bus = buses.find(item => item.id === record.busId); return <div key={record.id} className="flex-between" style={{ padding: '12px 0', borderBottom: '1px solid var(--border-color)', gap: 12 }}><div><strong>{bus?.reg || 'Unknown bus'}</strong><p style={{ margin: '3px 0', fontSize: 12 }}>{record.description}</p><small>{record.dueDate || 'No due date'}</small></div><select value={record.status || 'scheduled'} onChange={e => updateMaintenanceStatus(record, e.target.value)}><option value="scheduled">Scheduled</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select></div>; }) : <p style={{ color: 'var(--text-muted)' }}>No maintenance history.</p>}</div>
+        <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Schedule Maintenance</h3><div className="form-group"><label>Bus</label><Select aria-label="Bus" value={maintenanceForm.busId} onChange={e => setMaintenanceForm(p => ({ ...p, busId: e.target.value }))}><option value="">Select bus</option>{buses.map(bus => <option key={bus.id} value={bus.id}>{bus.reg}</option>)}</Select></div><div className="form-group"><label>Work required</label><textarea aria-label="Work required" rows="3" value={maintenanceForm.description} onChange={e => setMaintenanceForm(p => ({ ...p, description: e.target.value }))} /></div><div className="form-group"><label>Due date</label><input aria-label="Due date" type="date" value={maintenanceForm.dueDate} onChange={e => setMaintenanceForm(p => ({ ...p, dueDate: e.target.value }))} /></div><button className="btn btn-primary" onClick={saveMaintenance}><Wrench size={14} /> Schedule</button></div>
+        <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Maintenance Log</h3>{maintenanceRecords.length ? maintenanceRecords.map(record => { const bus = buses.find(item => item.id === record.busId); return <div key={record.id} className="flex-between" style={{ padding: '12px 0', borderBottom: '1px solid var(--border-color)', gap: 12 }}><div><strong>{bus?.reg || 'Unknown bus'}</strong><p style={{ margin: '3px 0', fontSize: 12 }}>{record.description}</p><small>{record.dueDate || 'No due date'}</small></div><Select value={record.status || 'scheduled'} onChange={e => updateMaintenanceStatus(record, e.target.value)}><option value="scheduled">Scheduled</option><option value="in_progress">In progress</option><option value="completed">Completed</option></Select></div>; }) : <p style={{ color: 'var(--text-muted)' }}>No maintenance history.</p>}</div>
       </div>}
 
       {/* ---- ROUTE MODAL ---- */}
@@ -702,18 +703,18 @@ export default function Transport({
               ))}
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label>Assigned Route</label>
-                <select aria-label="Assigned Route" value={busForm.routeId} onChange={e => setBusForm(p => ({ ...p, routeId: e.target.value }))}>
+                <Select aria-label="Assigned Route" value={busForm.routeId} onChange={e => setBusForm(p => ({ ...p, routeId: e.target.value }))}>
                   <option value="">— None —</option>
                   {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
+                </Select>
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label>Status</label>
-                <select aria-label="Status" value={busForm.status} onChange={e => setBusForm(p => ({ ...p, status: e.target.value }))}>
+                <Select aria-label="Status" value={busForm.status} onChange={e => setBusForm(p => ({ ...p, status: e.target.value }))}>
                   <option>Active</option>
                   <option>Maintenance</option>
                   <option>Inactive</option>
-                </select>
+                </Select>
               </div>
             </div>
             <div className="modal-actions" style={{ marginTop: 24 }}>
@@ -758,7 +759,7 @@ export default function Transport({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label>Select Class</label>
-                  <select aria-label="Select Class" value={selectedClass} onChange={e => {
+                  <Select aria-label="Select Class" value={selectedClass} onChange={e => {
                     setSelectedClass(e.target.value);
                     setSelectedStudentIds({});
                     setStudentSearch('');
@@ -767,7 +768,7 @@ export default function Transport({
                     {uniqueClassesList.map(c => (
                       <option key={c} value={c}>{c}</option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
 
                 {selectedClass && (
@@ -897,10 +898,10 @@ export default function Transport({
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label>Class</label>
-                    <select aria-label="Class" value={enrollForm.newClass} onChange={e => setEnrollForm(p => ({ ...p, newClass: e.target.value }))}>
+                    <Select aria-label="Class" value={enrollForm.newClass} onChange={e => setEnrollForm(p => ({ ...p, newClass: e.target.value }))}>
                       <option value="">— Select —</option>
                       {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
+                    </Select>
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label>Contact</label>
@@ -913,10 +914,10 @@ export default function Transport({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div className="form-group">
                 <label>Assign Route</label>
-                <select aria-label="Assign Route" value={enrollForm.routeId} onChange={e => setEnrollForm(p => ({ ...p, routeId: e.target.value }))}>
+                <Select aria-label="Assign Route" value={enrollForm.routeId} onChange={e => setEnrollForm(p => ({ ...p, routeId: e.target.value }))}>
                   <option value="">— Select —</option>
                   {routes.map(r => <option key={r.id} value={r.id}>{r.name} ({currency}{r.fee})</option>)}
-                </select>
+                </Select>
               </div>
               <div className="form-group">
                 <label>Pickup Point</label>
