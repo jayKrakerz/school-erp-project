@@ -31,10 +31,11 @@ npm run build
 Configure production values in the hosting providers, not in this repository.
 No secret values are required at frontend build time.
 
-- `VITE_BACKEND_URL`: public production API base, normally ending in `/api`.
-  Configure it in the Vercel production environment. If omitted, the frontend
-  uses relative `/api` URLs, which requires a same-origin API proxy outside this
-  repository.
+- `VITE_BACKEND_URL`: leave unset on Vercel. The frontend then calls relative
+  `/api` URLs, which `vercel.json` proxies (with `/uploads`) to PythonAnywhere.
+  If the backend moves, change the host in `vercel.json` and `scripts/vercel-build.sh`.
+- `PASSWORD_RESET_BASE_URL`: backend variable; the public frontend URL used in
+  password reset emails.
 - `SESSION_SECRET`: required backend secret for stable signed sessions.
 - `ALLOWED_DOMAINS` and `ALLOWED_ORIGINS`: production host and frontend origin.
 - `PORT`: assigned by process-based hosts. Local scripts set it to `8081`.
@@ -75,7 +76,8 @@ Set `PA_BACKEND_PATH` only if the backend is installed outside
 
 The supported Vercel project root is the repository root. Root `vercel.json`
 builds to `frontend/dist` and rewrites non-file routes to `/index.html` for SPA
-navigation. `backend/vercel.json` is retained only as a marker that the backend
+navigation. The build first checks that the backend answers, and fails if it
+does not, so the previous deployment stays live. `backend/vercel.json` is retained only as a marker that the backend
 directory is not a Vercel application.
 
 ## Rollback

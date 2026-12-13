@@ -461,6 +461,33 @@ def _valid_money(value, allow_zero=False):
 def _normal_class(value):
     return str(value or '').upper().replace(' ', '')
 
+def merge_class_attendance(cfg, submitted, class_sids, user):
+    """Apply a teacher's register to their own class only, leaving other classes
+    untouched. Returns False if the payload is malformed."""
+    if not isinstance(submitted, dict):
+        return False
+    days = {}
+    for day, entry in submitted.items():
+        records = entry.get('records', entry) if isinstance(entry, dict) else None
+        if not _parse_date(day) or not isinstance(records, dict):
+            return False
+        days[day] = (entry, {sid: mark for sid, mark in records.items()
+                             if sid in class_sids and mark in ('present', 'absent')})
+    attendance = cfg.setdefault('attendance', {})
+    if not isinstance(attendance, dict):
+        attendance = cfg['attendance'] = {}
+    for day, (entry, mine) in days.items():
+        stored = attendance.get(day) or {}
+        stored_records = stored.get('records', stored)
+        notes = entry.get('notes', '') if 'records' in entry else ''
+        stored_notes = stored.get('notes', '') if 'records' in stored else ''
+        if mine == {sid: mark for sid, mark in stored_records.items() if sid in class_sids} and notes == stored_notes:
+            continue  # the client sends every day; only touch the ones that changed
+        others = {sid: mark for sid, mark in stored_records.items() if sid not in class_sids}
+        attendance[day] = {'records': {**others, **mine}, 'notes': notes,
+                           'lastUpdatedBy': user.get('name') or user.get('email'), 'timestamp': _iso_now()}
+    return True
+
 def _record_owner(item):
     return str(item.get('createdBy') or item.get('email') or item.get('ownerEmail') or '').lower().strip()
 
@@ -2488,6 +2515,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     allowed = role in ('ADMIN', 'HEAD TEACHER')
                 elif collection in TRANSPORT_COLLECTIONS:
                     allowed = role in ('ADMIN', 'TRANSPORT_MANAGER')
+                elif collection == 'attendance':
+                    allowed = role in ('ADMIN', 'ACCOUNTANT') or (role == 'TEACHER' and self.get_assigned_class(data))
                 else:
                     allowed = role in ('ADMIN', 'ACCOUNTANT')
                 if not allowed:
@@ -2511,7 +2540,13 @@ class APIHandler(BaseHTTPRequestHandler):
                 if collection in SCHOOL_CONFIG_KEYS or (collection not in RECORD_COLLECTIONS and isinstance(new_data, dict)):
                     # Per-school configuration.
                     cfg = data.setdefault('schools', {}).setdefault(sid, {})
-                    if isinstance(cfg.get(collection), dict) and isinstance(new_data, dict):
+                    if role == 'TEACHER':  # only 'attendance' gets here for teachers
+                        assigned = _normal_class(self.get_assigned_class(data))
+                        class_sids = {s.get('sid') for s in data.get('students', [])
+                                      if s.get('schoolId') == sid and s.get('sid') and _normal_class(s.get('class')) == assigned}
+                        if not merge_class_attendance(cfg, new_data, class_sids, self._authed_user(data)):
+                            self.send_json(400, {'error': 'Invalid attendance payload'}); raise SkipSave
+                    elif isinstance(cfg.get(collection), dict) and isinstance(new_data, dict):
                         cfg[collection].update(new_data)
                     else:
                         cfg[collection] = new_data
@@ -2643,7 +2678,7 @@ class APIHandler(BaseHTTPRequestHandler):
             sms_data = get_json()
             if not self.enforce_rate_limit('send-sms', self._authed_email(), 30, 3600): return
             phone = sms_data.get('phone')
-            message = sms_data.get('message')
+            message = html.unescape(str(sms_data.get('message') or ''))  # SMS is plain text; undo get_json's HTML escaping
             if not phone or not message:
                 self.send_response(400)
                 self.end_headers()

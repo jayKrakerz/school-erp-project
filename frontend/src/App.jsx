@@ -538,6 +538,8 @@ export default function App() {
   const [showActivationModal, setShowActivationModal] = useState(false);
   const [pendingActivationUser, setPendingActivationUser] = useState(null);
   const [showReminderModal, setShowReminderModal] = useState(false);
+  const [isSendingReminders, setIsSendingReminders] = useState(false);
+  const remindedIds = React.useRef(new Set()); // so a retry skips parents already texted
   const [reminderNote, setReminderNote] = useState(
     localStorage.getItem('erp_reminder_note') ||
     'Dear Parent, this is a reminder regarding your child\'s outstanding fees at TRUE STAR ACADEMY. Please kindly settle the balance at your earliest convenience.'
@@ -1186,7 +1188,32 @@ export default function App() {
       };
     });
     return balances;
-  }, [students, payments]);
+  }, [students, payments, feeConfig, transportEnrollments, transportRoutes]);
+
+  // The server only sends payments to these roles, so no one else's balances are real.
+  const canSeeFees = ['ADMIN', 'ACCOUNTANT'].includes((user?.role || '').toUpperCase());
+  const reminderStudents = canSeeFees ? students.filter(s => (studentBalances[s.sid]?.balance || 0) > 0) : [];
+
+  const sendReminders = async () => {
+    if (!smsEnabled) return feedback.toast.error('SMS is not enabled, so no reminders were sent.');
+    const unsent = reminderStudents.filter(s => !remindedIds.current.has(s.id));
+    const reachable = unsent.filter(s => s.contact);
+    if (!reachable.length) return feedback.toast.warning('No one left to text: everyone listed was already sent a reminder or has no contact number.');
+    setIsSendingReminders(true);
+    let sent = 0;
+    for (const student of reachable) {
+      if (!await sendSMS(student.contact, reminderNote)) continue;
+      remindedIds.current.add(student.id);
+      sent += 1;
+    }
+    setIsSendingReminders(false);
+    const failed = reachable.length - sent;
+    const noContact = unsent.length - reachable.length;
+    const summary = [`${sent} reminders sent`, failed && `${failed} failed`, noContact && `${noContact} have no contact number`].filter(Boolean).join(', ');
+    if (failed) return feedback.toast.error(`${summary}. Sending is limited to 30 texts an hour; try again later to send the rest.`);
+    feedback.toast.success(`${summary}.`);
+    setShowReminderModal(false);
+  };
 
   const displayStudents = useMemo(() => {
     return filteredStudents
@@ -2867,11 +2894,11 @@ export default function App() {
                 <div className="dashboard-kpi-grid">
                   <DashboardKpi icon={Users} label="Student population" value={stats.total.toLocaleString()} detail={`${stats.males} male · ${stats.females} female`} tone="blue" onClick={() => { setGenderFilter('all'); navigate('/students'); }} />
                   {user?.role?.toUpperCase() !== 'TEACHER' && <DashboardKpi icon={Banknote} label="Total revenue" value={`${currencySymbol}${convertAmount(stats.revenue).toLocaleString()}`} detail={`${stats.monthCount} payments this month`} tone="green" onClick={() => navigate('/payments')} />}
-                  <DashboardKpi icon={Wallet} label="Outstanding arrears" value={`${currencySymbol}${convertAmount(stats.arrears).toLocaleString()}`} detail="Across active student accounts" tone="amber" onClick={() => { setStudentFilter(''); setArrearsFilter('current'); navigate('/students'); }} />
+                  {canSeeFees && <DashboardKpi icon={Wallet} label="Outstanding arrears" value={`${currencySymbol}${convertAmount(stats.arrears).toLocaleString()}`} detail="Across active student accounts" tone="amber" onClick={() => { setStudentFilter(''); setArrearsFilter('current'); navigate('/students'); }} />}
                   {user?.role?.toUpperCase() !== 'TEACHER' && <DashboardKpi icon={stats.netProfit >= 0 ? TrendingUp : TrendingDown} label={`Net ${stats.netProfit >= 0 ? 'profit' : 'loss'}`} value={`${currencySymbol}${convertAmount(stats.netProfit).toLocaleString()}`} detail={`${currencySymbol}${convertAmount(stats.totalExpenses).toLocaleString()} total expenditure`} tone={stats.netProfit >= 0 ? 'green' : 'red'} onClick={() => navigate('/expenditure')} />}
                 </div>
 
-                <div className="dashboard-main-grid">
+                {canSeeFees && <div className="dashboard-main-grid">
                   <article className="dashboard-panel dashboard-chart-panel">
                     <div className="dashboard-panel-heading">
                       <div><span>Revenue trend</span><h2>Last 14 days</h2></div>
@@ -2895,7 +2922,7 @@ export default function App() {
                       <DashboardPeriodMetric label="This month" value={`${stats.monthCount} payments`} onClick={() => { setPaymentDateFilter('month'); navigate('/payments?period=month'); }} />
                     </div>
                   </article>
-                </div>
+                </div>}
 
                 {user?.role?.toUpperCase() !== 'TEACHER' && (
                   <div className="dashboard-operations">
@@ -3010,14 +3037,14 @@ export default function App() {
                             <option value="F">Female</option>
                           </select>
                         </div>
-                        <div className="form-group mb-1">
+                        {canSeeFees && <div className="form-group mb-1">
                           <label>Filter by Fees</label>
                           <select className="btn-block" value={arrearsFilter} onChange={(e) => setArrearsFilter(e.target.value)}>
                             <option value="all">All Records</option>
                             <option value="previous">Previous Arrears</option>
                             <option value="current">Current Outstanding</option>
                           </select>
-                        </div>
+                        </div>}
                         <div className="form-group mb-1">
                           <label>Sort By</label>
                           <select className="btn-block" value={studentSort} onChange={(e) => setStudentSort(e.target.value)}>
@@ -3027,12 +3054,6 @@ export default function App() {
                         </div>
                       </div>
                     </div>
-
-                    {user?.role === 'TEACHER' && (
-                      <button className="btn btn-outline" onClick={() => setShowReminderModal(true)}>
-                        <Bell size={16} aria-hidden="true" /> Reminders
-                      </button>
-                    )}
 
                     {user?.role !== 'TEACHER' && (
                       <div className="dropdown">
@@ -3076,7 +3097,7 @@ export default function App() {
                           <a href="#" onClick={(e) => { e.preventDefault(); setShowRegisterModal(true); }}><Printer size={15} aria-hidden="true" /> Print Student Register / PDF</a>
                           <a href="#" onClick={(e) => { e.preventDefault(); generateClassRecord(); }}><ScrollText size={15} aria-hidden="true" /> Class Record (PDF)</a>
                           <a href="#" onClick={(e) => { e.preventDefault(); checkDuplicates(); }} style={{ color: 'var(--accent)' }}><Search size={15} aria-hidden="true" /> Check for Duplicates</a>
-                          <a href="#" onClick={(e) => { e.preventDefault(); setShowReminderModal(true); }}><Bell size={15} aria-hidden="true" /> Send Arrears Reminders</a>
+                          {canSeeFees && <a href="#" onClick={(e) => { e.preventDefault(); setShowReminderModal(true); }}><Bell size={15} aria-hidden="true" /> Send Arrears Reminders</a>}
                         </div>
                       </div>
                     )}
@@ -3139,7 +3160,7 @@ export default function App() {
                         <th>Name</th>
                         <th>Class</th>
                         <th>Contact</th>
-                        <th>Balance</th>
+                        {canSeeFees && <th>Balance</th>}
                         <th style={{ textAlign: 'right' }}>Actions</th>
                       </tr>
                     </thead>
@@ -3162,11 +3183,11 @@ export default function App() {
                             </td>
                             <td>{s.class}</td>
                             <td>{s.contact}</td>
-                            <td style={{ fontWeight: 800, color: balance > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                            {canSeeFees && <td style={{ fontWeight: 800, color: balance > 0 ? 'var(--danger)' : 'var(--success)' }}>
                               {arrearsFilter === 'previous'
                                 ? <>{currencySymbol}{convertAmount(s.prevArrears || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} <span style={{ fontSize: '10px', color: 'var(--text-main)' }}>(prev)</span></>
                                 : <>{currencySymbol}{convertAmount(balance).toLocaleString(undefined, { minimumFractionDigits: 2 })}</>}
-                            </td>
+                            </td>}
                             <td><div className="table-actions">
                               {/* Fill Report — ADMIN + TEACHER only */}
                               {(user?.role === 'ADMIN' || user?.role === 'TEACHER') && (
@@ -4454,16 +4475,7 @@ export default function App() {
             </div>
 
             <div style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid var(--accent-glow)', borderRadius: '12px' }}>
-              {(user?.role === 'TEACHER' ? filteredStudents : students)
-                .map(s => {
-                  const totalPaid = payments
-                    .filter(p => p.studentName === s.name && p.studentClass === s.class)
-                    .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-                  const fees = calculateStudentFees(s);
-                  const totalExpected = fees.totalDue;
-                  return { ...s, balance: totalExpected - totalPaid };
-                })
-                .filter(s => s.balance > 0)
+              {reminderStudents
                 .map(s => (
                   <div key={s.id} style={{ padding: '12px', borderBottom: '1px solid var(--accent-glow)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
@@ -4473,18 +4485,13 @@ export default function App() {
                       </p>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <p style={{ color: 'var(--danger)', fontWeight: 800, margin: 0, fontSize: '15px' }}>{currencySymbol}{s.balance.toLocaleString()}</p>
+                      <p style={{ color: 'var(--danger)', fontWeight: 800, margin: 0, fontSize: '15px' }}>{currencySymbol}{convertAmount(studentBalances[s.sid].balance).toLocaleString()}</p>
                       <p style={{ fontSize: '12px', color: 'var(--text-main)', margin: 0 }}>{s.class}</p>
                     </div>
                   </div>
                 ))
               }
-              {(user?.role === 'TEACHER' ? filteredStudents : students).filter(s => {
-                const paid = payments.filter(p => p.studentName === s.name && p.studentClass === s.class).reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-                const fees = calculateStudentFees(s);
-                const expected = fees.totalDue;
-                return (expected - paid) > 0;
-              }).length === 0 && (
+              {reminderStudents.length === 0 && (
                   <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--text-main)' }}>
                     <CheckCircle size={40} style={{ margin: '0 auto 12px', color: 'var(--success)' }} />
                     <p style={{ fontWeight: 600 }}>No outstanding balances found!</p>
@@ -4495,18 +4502,9 @@ export default function App() {
 
             <div className="modal-actions mt-2">
               <button className="btn btn-secondary" onClick={() => setShowReminderModal(false)}>Close</button>
-              <button className="btn btn-primary" onClick={() => {
-                const list = (user?.role === 'TEACHER' ? filteredStudents : students).filter(s => {
-                  const paid = payments.filter(p => p.studentName === s.name && p.studentClass === s.class).reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-                  const fees = calculateStudentFees(s);
-                  const expected = fees.totalDue;
-                  return expected - paid > 0;
-                });
-                if (list.length === 0) return alert("No students with arrears found.");
-
-                alert(`Reminder batch for ${list.length} students processed successfully!`);
-                setShowReminderModal(false);
-              }}>Confirm Bulk Send</button>
+              <button className="btn btn-primary" disabled={isSendingReminders || !reminderStudents.length} onClick={sendReminders}>
+                {isSendingReminders ? 'Sending...' : 'Confirm Bulk Send'}
+              </button>
             </div>
           </div>
         </div>

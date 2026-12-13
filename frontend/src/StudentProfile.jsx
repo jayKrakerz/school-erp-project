@@ -162,8 +162,8 @@ export default function StudentProfile({
             </div>
           </div>
 
-          {/* Financial Section */}
-          <div className="card" style={{ padding: '20px', background: 'var(--primary)', color: 'white' }}>
+          {/* Financial Section — other roles never receive payments, so the balance would be wrong */}
+          {['ADMIN', 'ACCOUNTANT'].includes((userRole || '').toUpperCase()) && <div className="card" style={{ padding: '20px', background: 'var(--primary)', color: 'white' }}>
             <div className="flex-between mb-1">
               <h3 style={{ fontSize: '13px', textTransform: 'uppercase', opacity: 0.8, display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <DollarSign size={14} /> Financial Status
@@ -181,7 +181,7 @@ export default function StudentProfile({
                 <span>Total Paid:</span> <span>{currency}{totalPaid.toLocaleString()}</span>
               </div>
             </div>
-          </div>
+          </div>}
         </div>
 
         {userRole !== 'TEACHER' && (

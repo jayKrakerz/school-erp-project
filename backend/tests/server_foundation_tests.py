@@ -325,5 +325,27 @@ class ServerFoundationTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/send-sms', {'phone': '1', 'message': 'x'}, token=teacher_token)[0], 403)
 
 
+    def test_teacher_attendance_is_limited_to_own_class(self):
+        data = server.load_data()
+        data['students'] = [{'id': '1', 'sid': 'A1', 'class': 'Class A', 'schoolId': 'a'},
+                            {'id': '2', 'sid': 'B1', 'class': 'CLASS B', 'schoolId': 'a'}]
+        data['schools']['a']['attendance'] = {'2026-01-05': {'A1': 'absent', 'B1': 'present'}}
+        server.save_data(data)
+        day = lambda records: {'records': records, 'notes': ''}
+        teacher = self.tokens['teacher-a']
+        status, _ = self.request('POST', '/api/data/attendance', {
+            '2026-01-05': day({'A1': 'present', 'B1': 'absent'}), '2026-01-06': day({'A1': 'absent'})}, token=teacher)
+        self.assertEqual(status, 200)
+        saved = server.load_data()['schools']['a']['attendance']
+        self.assertEqual(saved['2026-01-05']['records'], {'A1': 'present', 'B1': 'present'})
+        self.assertEqual(saved['2026-01-06']['records'], {'A1': 'absent'})
+        self.assertEqual(self.request('POST', '/api/data/attendance', {'2026-01-06': day({})}, token=teacher)[0], 200)
+        self.assertEqual(server.load_data()['schools']['a']['attendance']['2026-01-06']['records'], {})
+        self.assertEqual(self.request('POST', '/api/data/attendance', {'bad': 1}, token=teacher)[0], 400)
+        self.assertEqual(self.request('POST', '/api/data/attendance', [], token=teacher)[0], 400)
+        self.assertEqual(self.request('POST', '/api/data/settings', {'x': 1}, token=teacher)[0], 403)
+        self.assertEqual(self.request('POST', '/api/data/attendance', {}, token=self.tokens['transport-a'])[0], 403)
+
+
 if __name__ == '__main__':
     unittest.main()
