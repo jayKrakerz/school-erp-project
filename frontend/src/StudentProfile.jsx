@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { X, User, DollarSign, Calendar, MapPin, Phone, ShieldAlert, Camera, Contact } from 'lucide-react';
 
 export default function StudentProfile({ 
-  student, onClose, onEdit, currency, getTermFee, payments, onQuickPay, 
+  student, onClose, onEdit, currency, fees, account, onQuickPay, 
   onUpdatePhoto, userRole = 'ADMIN'
 }) {
   const [quickPayAmount, setQuickPayAmount] = useState('');
@@ -14,25 +14,11 @@ export default function StudentProfile({
 
   if (!student) return null;
 
-  const originalFee = getTermFee(student.class);
-  let termFee = originalFee;
-  let discountDisplay = "";
-
-  if (student.discountType === 'full') {
-    termFee = 0;
-    discountDisplay = "Full Discount (100%)";
-  } else if (student.discountType === 'partial') {
-    const val = parseFloat(student.discountValue) || 0;
-    termFee = Math.max(0, originalFee - val);
-    discountDisplay = `Partial Discount (${currency}${val})`;
-  }
-
-  const prevArrears = parseFloat(student.prevArrears) || 0;
-  const totalCommitment = termFee + prevArrears;
-  
-  const studentPayments = (payments || []).filter(p => p.studentSid === student.sid);
-  const totalPaid = studentPayments.reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-  const currentBalance = totalCommitment - totalPaid;
+  const discountDisplay = student.discountType === 'full' ? 'Full Discount (100%)'
+    : student.discountType === 'partial' ? `Partial Discount (${currency}${parseFloat(student.discountValue) || 0})` : '';
+  const { currentFee: termFee, transportFee, prevArrears } = fees;
+  const totalPaid = account?.totalPaid || 0;
+  const currentBalance = account?.net || 0;
 
   const handlePhotoChange = (e) => {
     const file = e.target.files[0];
@@ -176,9 +162,10 @@ export default function StudentProfile({
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
               <div className="flex-between" style={{ color: 'rgba(255,255,255,0.9)' }}><span>Term Fees:</span> <span>{currency}{termFee.toLocaleString()}</span></div>
-              <div className="flex-between" style={{ color: 'rgba(255,255,255,0.9)' }}><span>Arrears:</span> <span>{currency}{prevArrears.toLocaleString()}</span></div>
+              <div className="flex-between" style={{ color: 'rgba(255,255,255,0.9)' }}><span>{prevArrears < 0 ? 'Credit from last term:' : 'Arrears:'}</span> <span>{currency}{Math.abs(prevArrears).toLocaleString()}</span></div>
+              {transportFee > 0 && <div className="flex-between" style={{ color: 'rgba(255,255,255,0.9)' }}><span>Transport:</span> <span>{currency}{transportFee.toLocaleString()}</span></div>}
               <div className="flex-between" style={{ paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.2)', fontWeight: 700 }}>
-                <span>Total Paid:</span> <span>{currency}{totalPaid.toLocaleString()}</span>
+                <span>Paid This Term:</span> <span>{currency}{totalPaid.toLocaleString()}</span>
               </div>
             </div>
           </div>}

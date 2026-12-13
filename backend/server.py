@@ -577,6 +577,174 @@ def merge_class_attendance(cfg, submitted, class_sids, user):
                            'lastUpdatedBy': user.get('name') or user.get('email'), 'timestamp': _iso_now()}
     return True
 
+# --- Terms and fees -------------------------------------------------------
+# A payment counts towards the term it was received in. Closing a term puts each
+# student's balance into prevArrears (negative means credit), so old payments
+# never reduce new fees. frontend/src/utils/fees.js holds the same fee rules.
+GRADUATED = 'GRADUATED'
+TERM_EVENTS_KEPT = 6
+TERM_FIELDS = ('termId', 'term', 'academicYear', 'termStartedOn')
+
+def _number(value):
+    try:
+        number = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+def class_term_fee(cfg, class_name):
+    fees = cfg.get('feeConfig') if isinstance(cfg.get('feeConfig'), dict) else {}
+    name = str(class_name or '').upper()
+    if name in fees:
+        return _number(fees[name])
+    groups = sorted((key for key in fees if key in name), key=len, reverse=True)
+    return _number(fees[groups[0]]) if groups else 1000.0
+
+def student_total_due(data, sid, cfg, student):
+    """What the student must pay this term, including anything brought forward."""
+    if student.get('discountType') == 'full':
+        return 0.0
+    arrears = _number(student.get('prevArrears'))
+    if student.get('status') == 'graduated':
+        return round(arrears, 2)
+    fee = class_term_fee(cfg, student.get('class'))
+    if student.get('discountType') == 'partial':
+        fee = max(0.0, fee - _number(student.get('discountValue')))
+    enrolment = next((e for e in data.get('studentTransport', []) if e.get('schoolId') == sid
+                      and e.get('studentId') == student.get('id') and e.get('status') == 'active'), None)
+    if enrolment:
+        route = next((r for r in data.get('transportRoutes', []) if r.get('schoolId') == sid
+                      and r.get('id') == enrolment.get('routeId')), None)
+        fee += _number((route or {}).get('fee'))
+    return round(fee + arrears, 2)
+
+def _term_info(cfg):
+    info = cfg.get('schoolInfo')
+    if not isinstance(info, dict):
+        info = cfg['schoolInfo'] = {}
+    return info
+
+def stamp_payment(cfg, payment):
+    """Record the term a payment belongs to. The server decides, not the client."""
+    info = _term_info(cfg)
+    for field in ('termId', 'term', 'academicYear'):
+        if info.get(field):
+            payment[field] = info[field]
+        else:
+            payment.pop(field, None)
+
+def adjust_for_closed_term(data, sid, payment, sign):
+    """Deleting (+1) or restoring (-1) a payment from a closed term changes what was carried forward."""
+    current = _term_info(data.get('schools', {}).get(sid, {})).get('termId')
+    if not current or payment.get('termId') == current:
+        return
+    student = next((s for s in data.get('students', []) if s.get('schoolId') == sid
+                    and s.get('sid') == payment.get('studentSid')), None)
+    if student:
+        student['prevArrears'] = round(_number(student.get('prevArrears')) + sign * _number(payment.get('amount')), 2)
+
+def _add_term_event(cfg, kind, label, user, students, previous_info=None):
+    info = _term_info(cfg)
+    event = {
+        'id': str(uuid.uuid4()), 'type': kind, 'label': label, 'at': _iso_now(), 'by': (user or {}).get('email'),
+        'students': students, 'previousInfo': previous_info, 'previousEvent': info.get('lastTermEvent'),
+    }
+    cfg['termEvents'] = (cfg.get('termEvents') or [])[-(TERM_EVENTS_KEPT - 1):] + [event]
+    info['lastTermEvent'] = {key: event[key] for key in ('id', 'type', 'label', 'at')}
+
+def start_term(data, sid, user, term, academic_year):
+    cfg = data['schools'][sid]
+    info = _term_info(cfg)
+    closing_id = info.get('termId') or 'term-0'
+    closing = {'termId': closing_id, 'term': info.get('term'), 'academicYear': info.get('academicYear')}
+    payments = [p for p in data.get('payments', []) if isinstance(p, dict) and p.get('schoolId') == sid]
+    binned = [d.get('record') for d in data.get('deleted', []) if d.get('schoolId') == sid
+              and d.get('originalCollection') == 'payments' and isinstance(d.get('record'), dict)]
+    for payment in payments + binned:
+        if not payment.get('termId'):  # from before terms were tracked
+            payment.update({key: value for key, value in closing.items() if value})
+    paid = {}
+    for payment in payments:
+        if payment['termId'] == closing_id:
+            paid[payment.get('studentSid')] = paid.get(payment.get('studentSid'), 0.0) + _number(payment.get('amount'))
+    before = {}
+    summary = {'students': 0, 'owing': 0, 'owed': 0.0, 'inCredit': 0, 'credit': 0.0}
+    binned_students = [d['record'] for d in data.get('deleted', []) if d.get('schoolId') == sid
+                       and d.get('originalCollection') == 'students' and isinstance(d.get('record'), dict)]
+    for student in [s for s in data.get('students', []) if isinstance(s, dict) and s.get('schoolId') == sid] + binned_students:
+        balance = round(student_total_due(data, sid, cfg, student) - paid.get(student.get('sid'), 0.0), 2)
+        before[str(student.get('id'))] = {'prevArrears': student.get('prevArrears', 0)}
+        student['prevArrears'] = balance
+        if any(student is item for item in binned_students):
+            continue  # carried in case they are restored, but not part of the summary
+        summary['students'] += 1
+        if balance > 0:
+            summary['owing'] += 1; summary['owed'] = round(summary['owed'] + balance, 2)
+        elif balance < 0:
+            summary['inCredit'] += 1; summary['credit'] = round(summary['credit'] - balance, 2)
+    previous_info = {**closing, 'termStartedOn': info.get('termStartedOn')}
+    info.update({'termId': str(uuid.uuid4()), 'term': term, 'academicYear': academic_year,
+                 'termStartedOn': date.today().isoformat()})
+    _add_term_event(cfg, 'term', f'Started {term}, {academic_year}', user, before, previous_info)
+    return summary
+
+def promote_students(data, sid, user, moves, repeating):
+    cfg = data['schools'][sid]
+    before = {}
+    summary = {'promoted': 0, 'graduated': 0, 'repeating': 0}
+    for student in data.get('students', []):
+        if not isinstance(student, dict) or student.get('schoolId') != sid or student.get('status') == 'graduated':
+            continue
+        target = moves.get(student.get('class'))
+        if not target or target == student.get('class'):
+            continue
+        if str(student.get('id')) in repeating:
+            summary['repeating'] += 1
+            continue
+        before[str(student.get('id'))] = {'class': student.get('class'), 'status': student.get('status')}
+        if target == GRADUATED:
+            student['status'] = 'graduated'
+            student['graduatedYear'] = _term_info(cfg).get('academicYear')
+            summary['graduated'] += 1
+        else:
+            student['class'] = target
+            summary['promoted'] += 1
+    if before:
+        _add_term_event(cfg, 'promotion', f"Promoted {summary['promoted']}, graduated {summary['graduated']}", user, before)
+    return summary
+
+def undo_term_event(data, sid):
+    """Reverse the latest term start or promotion."""
+    cfg = data['schools'][sid]
+    info = _term_info(cfg)
+    event = cfg['termEvents'].pop()
+    binned = [d['record'] for d in data.get('deleted', []) if d.get('schoolId') == sid
+              and d.get('originalCollection') == 'students' and isinstance(d.get('record'), dict)]
+    for student in data.get('students', []) + binned:
+        if isinstance(student, dict) and student.get('schoolId') == sid:
+            for key, value in event['students'].get(str(student.get('id')), {}).items():
+                if value is None:
+                    student.pop(key, None)
+                else:
+                    student[key] = value
+            if student.get('status') != 'graduated':
+                student.pop('graduatedYear', None)
+    if event['type'] == 'term':
+        undone = info.get('termId')
+        for field in TERM_FIELDS:
+            if event['previousInfo'].get(field):
+                info[field] = event['previousInfo'][field]
+            else:
+                info.pop(field, None)
+        for payment in data.get('payments', []):  # money received since belongs to the reopened term
+            if isinstance(payment, dict) and payment.get('schoolId') == sid and payment.get('termId') == undone:
+                stamp_payment(cfg, payment)
+    if event.get('previousEvent') and cfg['termEvents']:
+        info['lastTermEvent'] = event['previousEvent']
+    else:
+        info.pop('lastTermEvent', None)
+    return event
+
 def _record_owner(item):
     return str(item.get('createdBy') or item.get('email') or item.get('ownerEmail') or '').lower().strip()
 
@@ -1166,7 +1334,9 @@ def build_school_view(data, sid, role, assigned_class, user_email=''):
                     'staffAwards'):
             resp[key] = []
     if role == 'ACCOUNTANT':
-        for key in ('staff', 'staffAttendance', 'staffPerformance', 'lessonNotes',
+        # Accountants prepare payroll, so they see staff and pay, but not documents.
+        resp['staff'] = [{k: v for k, v in member.items() if k != 'documents'} for member in resp['staff']]
+        for key in ('staffAttendance', 'staffPerformance', 'lessonNotes',
                     'staffQuestions', 'staffTasks', 'staffEnquiries', 'reports',
                     'studentReports', 'reportVersions'):
             resp[key] = []
@@ -1179,7 +1349,7 @@ def build_school_view(data, sid, role, assigned_class, user_email=''):
     elif role not in ('ADMIN', 'HEAD TEACHER'):
         ac = assigned_class.replace(' ', '') if assigned_class else ''
         if ac:
-            resp['students'] = [s for s in resp['students'] if (s.get('class') or '').upper().replace(' ', '') == ac]
+            resp['students'] = [s for s in resp['students'] if (s.get('class') or '').upper().replace(' ', '') == ac and s.get('status') != 'graduated']
         else:
             resp['students'] = []
         class_ids = {s.get('sid') for s in resp['students'] if s.get('sid')}
@@ -2201,6 +2371,7 @@ class APIHandler(BaseHTTPRequestHandler):
                            for i in data.get(collection, []) if isinstance(i, dict)):
                         self.send_json(409, {'error': 'A record with the original ID already exists'}); raise SkipSave
                     data.setdefault(collection, []).append(restored); data['deleted'].remove(entry); action = 'restore'
+                    if collection == 'payments': adjust_for_closed_term(data, sid, restored, -1)
                 else:
                     collection, item_id = map(urllib.parse.unquote, recycle_move.groups())
                     if collection not in RECYCLABLE_COLLECTIONS: self.send_json(400, {'error': 'Collection cannot be recycled'}); raise SkipSave
@@ -2210,10 +2381,47 @@ class APIHandler(BaseHTTPRequestHandler):
                         'originalId': record.get('id') or record.get('sid'), 'record': copy.deepcopy(record), 'deletedAt': _iso_now(),
                         'deletedBy': user.get('email'), 'reason': request.get('reason')}
                     data.setdefault('deleted', []).append(entry); action = 'move'
+                    if collection == 'payments': adjust_for_closed_term(data, sid, record, +1)
                 revision = bump_revision(data, sid); append_audit(data, sid, user, 'recycle.' + action, collection, entry['id'])
                 result = {'entry': restored if recycle_restore else entry, 'sid': sid, 'revision': revision}
             if not result: return
             self.send_json(200, {'success': True, 'item': result['entry']}, result['sid'], result['revision']); return
+
+        if path in ('/api/terms/start', '/api/terms/promote', '/api/terms/undo'):
+            if not self.check_auth(): return
+            request = get_json(); result = {}
+            with mutate_data() as data:
+                if not self.require_roles(data, 'ADMIN'): raise SkipSave
+                sid = self._authed_school_id(data); user = self._authed_user(data)
+                cfg = data.setdefault('schools', {}).setdefault(sid, {})
+                last_event = (cfg.get('termEvents') or [{}])[-1].get('id')
+                # Stops a double click, or a second admin, from closing a term twice.
+                if (request.get('lastEventId') or None) != last_event:
+                    self.send_json(409, {'error': 'The term or classes were just changed. Check the current term, then try again.'}); raise SkipSave
+                if path.endswith('/start'):
+                    term = str(request.get('term') or '').strip(); year = str(request.get('academicYear') or '').strip()
+                    if not term or not year or len(term) > 40 or len(year) > 20:
+                        self.send_json(400, {'error': 'Enter the new term and academic year.'}); raise SkipSave
+                    if (term, year) == (_term_info(cfg).get('term'), _term_info(cfg).get('academicYear')):
+                        self.send_json(400, {'error': f'{term}, {year} is already the current term.'}); raise SkipSave
+                    summary = start_term(data, sid, user, term, year)
+                elif path.endswith('/promote'):
+                    moves = request.get('moves'); classes = set(cfg.get('allClasses') or [])
+                    if not isinstance(moves, dict) or not moves or any(to != GRADUATED and to not in classes for to in moves.values()):
+                        self.send_json(400, {'error': 'Choose a valid class for every move.'}); raise SkipSave
+                    repeating = {str(item) for item in (request.get('repeating') or [])}
+                    summary = promote_students(data, sid, user, moves, repeating)
+                    if not summary['promoted'] and not summary['graduated']:
+                        self.send_json(400, {'error': 'No students would move.'}); raise SkipSave
+                else:
+                    if not last_event:
+                        self.send_json(400, {'error': 'There is nothing to undo.'}); raise SkipSave
+                    summary = {'undone': undo_term_event(data, sid)['label']}
+                revision = bump_revision(data, sid)
+                append_audit(data, sid, user, 'terms.' + path.rsplit('/', 1)[-1], 'schools', sid, summary)
+                result = {'summary': summary, 'schoolInfo': cfg['schoolInfo'], 'sid': sid, 'revision': revision}
+            if not result: return
+            self.send_json(200, {'success': True, 'summary': result['summary'], 'schoolInfo': result['schoolInfo']}, result['sid'], result['revision']); return
 
         if path == '/api/recycle/purge-expired':
             if not self.check_auth(): return
@@ -2639,10 +2847,13 @@ class APIHandler(BaseHTTPRequestHandler):
                     item['createdBy'] = email
                 if existing:
                     protected = {'schoolId', 'id', 'sid', 'createdBy'}
+                    if collection == 'payments': protected |= {'termId', 'term', 'academicYear'}
+                    if collection == 'staff' and role == 'ACCOUNTANT': protected.add('documents')  # they never see these
                     existing.update({k: v for k, v in item.items() if k not in protected})
                     existing['updatedAt'] = _iso_now(); saved = existing
                 else:
                     item['schoolId'] = sid; item.setdefault('createdAt', _iso_now())
+                    if collection == 'payments': stamp_payment(data.setdefault('schools', {}).setdefault(sid, {}), item)
                     coll.append(item); saved = item
                 revision = bump_revision(data, sid)
                 append_audit(data, sid, user, 'collection.' + action, collection, record_id)
@@ -2713,6 +2924,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     item['createdBy'] = self._authed_user(data).get('email', '').lower().strip()
                 if request_id:
                     item['requestId'] = request_id
+                if collection == 'payments':
+                    stamp_payment(data.setdefault('schools', {}).setdefault(sid, {}), item)
                 coll.append(item)
                 revision = bump_revision(data, sid)
                 append_audit(data, sid, self._authed_user(data), 'collection.add', collection, item['id'], {'syncId': request_id})
@@ -2738,6 +2951,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     allowed = role in ('ADMIN', 'TRANSPORT_MANAGER')
                 elif collection == 'attendance':
                     allowed = role in ('ADMIN', 'ACCOUNTANT') or (role == 'TEACHER' and self.get_assigned_class(data))
+                elif collection == 'staff':
+                    allowed = role == 'ADMIN'  # accountants edit one record at a time
                 else:
                     allowed = role in ('ADMIN', 'ACCOUNTANT')
                 if not allowed:
@@ -2764,10 +2979,16 @@ class APIHandler(BaseHTTPRequestHandler):
                     if role == 'TEACHER':  # only 'attendance' gets here for teachers
                         assigned = _normal_class(self.get_assigned_class(data))
                         class_sids = {s.get('sid') for s in data.get('students', [])
-                                      if s.get('schoolId') == sid and s.get('sid') and _normal_class(s.get('class')) == assigned}
+                                      if s.get('schoolId') == sid and s.get('sid') and s.get('status') != 'graduated'
+                                      and _normal_class(s.get('class')) == assigned}
                         if not merge_class_attendance(cfg, new_data, class_sids, self._authed_user(data)):
                             self.send_json(400, {'error': 'Invalid attendance payload'}); raise SkipSave
                     elif isinstance(cfg.get(collection), dict) and isinstance(new_data, dict):
+                        if collection == 'schoolInfo':
+                            # Terms change only through /api/terms, or an old tab could reopen one.
+                            locked = {'termId', 'termStartedOn', 'lastTermEvent'}
+                            if cfg[collection].get('termId'): locked |= {'term', 'academicYear'}
+                            new_data = {k: v for k, v in new_data.items() if k not in locked}
                         cfg[collection].update(new_data)
                     else:
                         cfg[collection] = new_data
@@ -2783,6 +3004,8 @@ class APIHandler(BaseHTTPRequestHandler):
                     for i in new_data:
                         if isinstance(i, dict):
                             i['schoolId'] = sid
+                            if collection == 'payments' and not i.get('termId'):
+                                stamp_payment(data.setdefault('schools', {}).setdefault(sid, {}), i)
                         mine.append(i)
                     data[collection] = others + mine
                 else:

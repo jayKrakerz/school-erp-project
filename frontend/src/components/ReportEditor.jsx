@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Save, Printer, ArrowLeft, FileText, RotateCcw, RefreshCcw, Plus, Trash, CheckCircle, ImagePlus } from 'lucide-react';
 import EditableTable, { initTableData } from './EditableTable';
 import { useFeedback } from '../context/FeedbackContext';
+import { billExtras, billLines, classTermFee, isTrueStar } from '../utils/fees';
 
 const PRESCHOOL_I_SUBJECTS = [
   'COGNITIVE SKILLS',
@@ -188,13 +189,10 @@ export default function ReportEditor({
   const feedback = useFeedback();
 
   // Contact details come from Settings. True Star's were once built in, so it keeps them as a fallback.
-  const isTrueStar = /TRUE ?STAR/i.test(schoolInfo?.schoolName || '');
-  const contactEmail = schoolInfo?.email || (isTrueStar ? 'truestarmontessori@gmail.com' : '');
-  const contactPhone = schoolInfo?.phone || (isTrueStar ? '0303961308, 0242734149, 0245 193 791' : '');
-  const momoLine = (trueStarNumber) => {
-    const number = schoolInfo?.momoNumber || (isTrueStar ? trueStarNumber : '');
-    return `4. PAYMENT CAN BE MADE IN PERSON${number ? ` OR VIA OUR MOMO ACCOUNT: ${number}` : ''}`;
-  };
+  const contactEmail = schoolInfo?.email || (isTrueStar(schoolInfo) ? 'truestarmontessori@gmail.com' : '');
+  const contactPhone = schoolInfo?.phone || (isTrueStar(schoolInfo) ? '0303961308, 0242734149, 0245 193 791' : '');
+  const momoNumber = schoolInfo?.momoNumber || (isTrueStar(schoolInfo) ? '0597415834' : '');
+  const momoLine = `4. PAYMENT CAN BE MADE IN PERSON${momoNumber ? ` OR VIA OUR MOMO ACCOUNT: ${momoNumber}` : ''}`;
 
   // Determine department
   const studentClass = (student?.class || '').toUpperCase();
@@ -202,6 +200,11 @@ export default function ReportEditor({
   const isPreschool1 = dept === 'PRESCHOOL I' || dept === 'PRESCHOOL' || studentClass.includes('CRECHE') || studentClass.includes('NURSERY 1') || studentClass.includes('NURSERY ONE');
   const isPreschool2 = dept === 'PRESCHOOL II' || studentClass.includes('NURSERY 2') || studentClass.includes('NURSERY TWO') || studentClass.includes('KG') || studentClass.includes('KINDERGARTEN') || studentClass.includes('KINDERGATERN');
   const isJhs = dept === 'JHS' || dept === 'JUNIOR HIGH SCHOOL' || studentClass.includes('JHS') || studentClass.includes('BASIC 7') || studentClass.includes('BASIC 8') || studentClass.includes('BASIC 9');
+
+  // The bill: the class's term fee, broken down by the items the school lists in Settings > Finance.
+  const billSection = isPreschool1 || isPreschool2 ? 'preschool' : isJhs ? 'jhs' : 'primary';
+  const defaultBillLines = billLines(classTermFee(FEE_CONFIG, studentClass), billExtras(schoolInfo, billSection));
+  const liveArrears = student?.balance === undefined ? '' : Number(student.balance).toFixed(2);
 
   const [orientation, setOrientation] = useState(initialOrientation || ((isPreschool1 || isPreschool2 || isJhs) ? 'portrait' : 'landscape'));
 
@@ -363,14 +366,7 @@ export default function ReportEditor({
 
   const [meta, setMeta] = useState(() => {
     // Robust class-based fee lookup
-    let tuition = 1000; // Default
-    const normalizedClass = (studentClass || "").toUpperCase();
-    for (const [key, value] of Object.entries(FEE_CONFIG || {})) {
-      if (normalizedClass.includes(key.toUpperCase())) {
-        tuition = value;
-        break;
-      }
-    }
+    const tuition = classTermFee(FEE_CONFIG, studentClass);
 
     // Auto-link facilitator to current user if teacher, or assigned class teacher
     const normalize = (c) => (c || '').toString().toUpperCase().replace(/\s+/g, '').trim();
@@ -455,55 +451,13 @@ export default function ReportEditor({
   const [billTable, setBillTable] = useState(() => {
     if (existingReport?.billTable) return existingReport.billTable;
 
-    // We need the resolved meta values for initialization
-    // Use the same logic as the meta initializer to avoid referencing 'meta' state during its own initialization
-    const arrearsVal = existingReport?.meta?.bill?.arrears || (student?.balance || 0).toFixed(2);
-    const tuitionVal = existingReport?.meta?.bill?.tuition || (FEE_CONFIG[(studentClass || "").toUpperCase()] || 1000).toFixed(2);
-    const feedingVal = existingReport?.meta?.bill?.feeding || '10.00';
-
-    if (isJhs) {
-      return initTableData(
-        ["Sr.", "PARTICULARS", "AMOUNT (GHC)"],
-        [
-          { cells: ["1.", "TUITION FEES", "700.00"] },
-          { cells: ["", "MAINTENANCE", "55.00"] },
-          { cells: ["", "EXAMINATION", "75.00"] },
-          { cells: ["", "P.T.A", "10.00"] },
-          { cells: ["", "SANITATION", "30.00"] },
-          { cells: ["", "I.T SERVICES", "30.00"] },
-          { cells: ["2.", "SCHOOL FEES FOR NEXT TERM", ""] },
-          { cells: ["3.", "ARREARS FROM PREVIOUS TERM", arrearsVal] },
-          { cells: ["4.", "FEEDING", feedingVal] },
-          { cells: ["", "GRAND TOTAL (GHC)", ""], isFooter: true }
-        ]
-      );
-    }
-    if (isPreschool2) {
-      return initTableData(
-        ["Sr.", "PARTICULARS", "AMOUNT GH₵"],
-        [
-          { cells: ["1.", "TUITION FEES\nMAINTENANCE\nEXAMINATION\nP.T.A\nSANITATION\nI.T SERVICES", ""] },
-          { cells: ["", "SCHOOL FEES FOR NEXT TERM", tuitionVal] },
-          { cells: ["2.", "ARREARS FROM PREVIOUS TERM", arrearsVal] },
-          { cells: ["3.", "FEEDING", feedingVal] },
-          { cells: ["", "TOTAL", ""], isFooter: true }
-        ]
-      );
-    }
     return initTableData(
-      ["Sr.", "PARTICULARS", "AMOUNT GH₵"],
+      ["Sr.", "PARTICULARS", "AMOUNT (GHC)"],
       [
-        { cells: ["1.", "TUITION FEES", tuitionVal] },
-        { cells: ["2.", "MAINTENANCE", existingReport?.meta?.bill?.maintenance || '25.00'] },
-        { cells: ["3.", "EXAMINATION", existingReport?.meta?.bill?.examination || '55.00'] },
-        { cells: ["4.", "P.T.A", existingReport?.meta?.bill?.pta || '10.00'] },
-        { cells: ["5.", "SANITATION", existingReport?.meta?.bill?.sanitation || '20.00'] },
-        { cells: ["6.", "I.T SERVICES", existingReport?.meta?.bill?.it || '10.00'] },
-        { cells: ["", "SCHOOL FEES FOR NEXT TERM", ""], isCategory: true },
-        { cells: ["7.", "ARREARS FROM PREVIOUS TERM", arrearsVal] },
-        { cells: ["8.", "FEEDING", feedingVal] },
-        { cells: ["9.", "ADMISSION (NEW PUPILS ONLY)", ""] },
-        { cells: ["", "TOTAL (SUB-TOTAL)", ""], isFooter: true },
+        ...defaultBillLines.map((line, index) => ({ cells: [index ? "" : "1.", line.label, line.amount] })),
+        { cells: ["2.", "SCHOOL FEES FOR NEXT TERM", ""] },
+        { cells: ["3.", "ARREARS FROM PREVIOUS TERM", liveArrears] },
+        { cells: ["4.", "FEEDING", isTrueStar(schoolInfo) ? "10.00" : "0.00"] },
         { cells: ["", "GRAND TOTAL (GHC)", ""], isFooter: true }
       ]
     );
@@ -849,36 +803,27 @@ export default function ReportEditor({
     return sum.toFixed(2);
   };
 
-  const getPreschoolBillTotal = () => {
-    const t = parseFloat(localSettings?.preschoolBillTuition !== undefined ? localSettings.preschoolBillTuition : 560) || 0;
-    const m = parseFloat(localSettings?.preschoolBillMaint !== undefined ? localSettings.preschoolBillMaint : 25) || 0;
-    const e = parseFloat(localSettings?.preschoolBillExam !== undefined ? localSettings.preschoolBillExam : 55) || 0;
-    const p = parseFloat(localSettings?.preschoolBillPta !== undefined ? localSettings.preschoolBillPta : 10) || 0;
-    const s = parseFloat(localSettings?.preschoolBillSanitation !== undefined ? localSettings.preschoolBillSanitation : 20) || 0;
-    const i = parseFloat(localSettings?.preschoolBillIt !== undefined ? localSettings.preschoolBillIt : 10) || 0;
-    return (t + m + e + p + s + i).toFixed(2);
-  };
+  // Amounts typed on this card win; cards saved before bill items existed keep the figures they were printed with.
+  const legacyPrefix = isPreschool1 || isPreschool2 ? 'preschoolBill' : 'primaryBill';
+  const legacyDefaults = isPreschool1 || isPreschool2 ? [560, 25, 55, 10, 20, 10] : [700, 55, 75, 10, 30, 30];
+  const oldSettings = existingReport?.localSettings || {};
+  const hasLegacyBill = Object.keys(oldSettings).some(key => key.startsWith(legacyPrefix));
+  const cardBillLines = meta?.billLines || (hasLegacyBill
+    ? [['Tuition', 'TUITION FEES'], ['Maint', 'MAINTENANCE'], ['Exam', 'EXAMINATION'], ['Pta', 'P.T.A'], ['Sanitation', 'SANITATION'], ['It', 'I.T SERVICES']]
+      .map(([key, label], index) => ({ label, amount: oldSettings[legacyPrefix + key] ?? legacyDefaults[index].toFixed(2) }))
+    : defaultBillLines);
 
-  const getPrimaryBillTotal = () => {
-    const t = parseFloat(localSettings?.primaryBillTuition !== undefined ? localSettings.primaryBillTuition : 700) || 0;
-    const m = parseFloat(localSettings?.primaryBillMaint !== undefined ? localSettings.primaryBillMaint : 55) || 0;
-    const e = parseFloat(localSettings?.primaryBillExam !== undefined ? localSettings.primaryBillExam : 75) || 0;
-    const p = parseFloat(localSettings?.primaryBillPta !== undefined ? localSettings.primaryBillPta : 10) || 0;
-    const s = parseFloat(localSettings?.primaryBillSanitation !== undefined ? localSettings.primaryBillSanitation : 30) || 0;
-    const i = parseFloat(localSettings?.primaryBillIt !== undefined ? localSettings.primaryBillIt : 30) || 0;
-    return (t + m + e + p + s + i).toFixed(2);
-  };
+  const getCardBillTotal = () => cardBillLines.reduce((sum, line) => sum + (parseFloat(line.amount) || 0), 0).toFixed(2);
 
   const getGrandBillTotal = () => {
-    let subtotal = 0;
     if (isJhs) {
-      subtotal = parseFloat(getBillTotal());
-    } else if (isPreschool1 || isPreschool2) {
-      subtotal = parseFloat(getPreschoolBillTotal());
-    } else {
-      subtotal = parseFloat(getPrimaryBillTotal());
+      // The JHS bill is one table, so add up the rows that are printed.
+      const row = (label) => parseFloat(billTable.rows.find(r => r.cells[1]?.text === label)?.cells[2]?.text);
+      const tableArrears = row('ARREARS FROM PREVIOUS TERM');
+      return (parseFloat(getBillTotal()) + (Number.isNaN(tableArrears) ? parseFloat(liveArrears) || 0 : tableArrears) + (row('FEEDING') || 0)).toFixed(2);
     }
-    const arrears = parseFloat(meta?.arrears) || 0;
+    const subtotal = parseFloat(getCardBillTotal());
+    const arrears = parseFloat(meta?.arrears ?? liveArrears) || 0;
     const feeding = parseFloat(meta?.feeding) || 0;
     return (subtotal + arrears + feeding).toFixed(2);
   };
@@ -1228,7 +1173,7 @@ export default function ReportEditor({
         templateId: template?.id,
         term, academicYear,
         scores: finalScores,
-        meta,
+        meta: isJhs ? meta : { ...meta, billLines: cardBillLines },
         billTable, scoreTable,
         themeColor, accentColor, fontColor,
         localSettings,
@@ -1684,10 +1629,10 @@ export default function ReportEditor({
                   <img src={localSettings?.logoUrl || "/logo.png"} alt="Logo" style={{ width: '80px', height: '80px', marginRight: '20px' }} onError={(e) => e.target.style.display = 'none'} />
                   <div style={{ flex: 1, textAlign: 'center', fontFamily: '"Times New Roman", Times, serif', color: '#5a189a' }}>
                     <h1 style={{ fontSize: '22px', fontWeight: 600, margin: '0 0 5px 0' }}>
-                      <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolName || schoolInfo?.schoolName || branding?.schoolName || 'YOUR INSTITUTION NAME'} onChange={e => setLocalSettings({ ...localSettings, schoolName: e.target.value })} />
+                      <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolName || schoolInfo?.schoolName || 'YOUR INSTITUTION NAME'} onChange={e => setLocalSettings({ ...localSettings, schoolName: e.target.value })} />
                     </h1>
                     <p style={{ fontSize: '11px', fontWeight: 400, margin: '0 0 5px 0', color: '#000' }}>
-                      <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolContactInfo || (isTrueStar && !schoolInfo?.email && !schoolInfo?.phone ? 'Email address: truestarmontessorischool2@gmail.com     Tel: 0303958308, 0242734149, 0549783366' : [contactEmail && `Email address: ${contactEmail}`, contactPhone && `Tel: ${contactPhone}`].filter(Boolean).join('     '))} onChange={e => setLocalSettings({ ...localSettings, schoolContactInfo: e.target.value })} />
+                      <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolContactInfo || (isTrueStar(schoolInfo) && !schoolInfo?.email && !schoolInfo?.phone ? 'Email address: truestarmontessorischool2@gmail.com     Tel: 0303958308, 0242734149, 0549783366' : [contactEmail && `Email address: ${contactEmail}`, contactPhone && `Tel: ${contactPhone}`].filter(Boolean).join('     '))} onChange={e => setLocalSettings({ ...localSettings, schoolContactInfo: e.target.value })} />
                     </p>
                     <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0, textDecoration: 'underline' }}>
                       <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.jhsReportTitle || 'JUNIOR HIGH SCHOOL DEPARTMENT TERMINAL REPORT EDITABLE'} onChange={e => setLocalSettings({ ...localSettings, jhsReportTitle: e.target.value })} />
@@ -1913,6 +1858,9 @@ export default function ReportEditor({
                       if (ci === 2 && row.cells[1]?.text === "SCHOOL FEES FOR NEXT TERM") {
                         return <span style={{ whiteSpace: 'pre-wrap' }}>{getBillTotal()}</span>;
                       }
+                      if (ci === 2 && row.cells[1]?.text === "ARREARS FROM PREVIOUS TERM" && !row.cells[2]?.text && liveArrears) {
+                        return <span>{liveArrears}</span>;
+                      }
                       if (ci === 2 && row.cells[1]?.text === "GRAND TOTAL (GHC)") {
                         return <span style={{ whiteSpace: 'pre-wrap' }}>{getGrandBillTotal()}</span>;
                       }
@@ -1934,7 +1882,7 @@ export default function ReportEditor({
                   <p>1. FULL OR HALF (50%) OF THE SCHOOL FEES MUST BE PAID WITHIN THE FIRST WEEK OF RE-OPENING.</p>
                   <p>2. THE BALANCE OF THE SCHOOL FEES SHOULD BE SETTLED AFTER MID-TERMS.</p>
                   <p>3. ALL OUTSTANDING BILLS (ARREARS) SHOULD BE PAID BEFORE SCHOOL RE-OPENS.</p>
-                  <p>{momoLine('0597415834')}</p>
+                  <p>{momoLine}</p>
                 </div>
 
                 {/* Footer */}
@@ -2016,31 +1964,23 @@ export default function ReportEditor({
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1px solid ${accentColor}` }}>
                             <div style={{ borderRight: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, padding: '2px 4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>1.</div>
                             <div style={{ borderRight: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, padding: '4px 8px', fontSize: '10px', display: 'grid', gridTemplateColumns: '1fr', gap: '2px' }}>
-                              <div>TUITION FEES</div>
-                              <div>MAINTENANCE</div>
-                              <div>EXAMINATION</div>
-                              <div>P.T.A</div>
-                              <div>SANITATION</div>
-                              <div>I.T SERVICES</div>
+                              {cardBillLines.map(line => <div key={line.label}>{line.label}</div>)}
                             </div>
                             <div style={{ padding: '4px', fontSize: '10px', display: 'grid', gridTemplateColumns: '1fr', gap: '2px', textAlign: 'right' }}>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.preschoolBillTuition !== undefined ? localSettings.preschoolBillTuition : '560.00'} onChange={e => setLocalSettings({ ...localSettings, preschoolBillTuition: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.preschoolBillMaint !== undefined ? localSettings.preschoolBillMaint : '25.00'} onChange={e => setLocalSettings({ ...localSettings, preschoolBillMaint: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.preschoolBillExam !== undefined ? localSettings.preschoolBillExam : '55.00'} onChange={e => setLocalSettings({ ...localSettings, preschoolBillExam: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.preschoolBillPta !== undefined ? localSettings.preschoolBillPta : '10.00'} onChange={e => setLocalSettings({ ...localSettings, preschoolBillPta: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.preschoolBillSanitation !== undefined ? localSettings.preschoolBillSanitation : '20.00'} onChange={e => setLocalSettings({ ...localSettings, preschoolBillSanitation: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.preschoolBillIt !== undefined ? localSettings.preschoolBillIt : '10.00'} onChange={e => setLocalSettings({ ...localSettings, preschoolBillIt: e.target.value })} /></div>
+                              {cardBillLines.map((line, index) => (
+                                <div key={line.label}><input aria-label={line.label} style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={line.amount} onChange={e => setMetaField('billLines', cardBillLines.map((item, i) => i === index ? { ...item, amount: e.target.value } : item))} /></div>
+                              ))}
                             </div>
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, fontWeight: 700, fontSize: '10.5px' }}>
                             <div style={{ gridColumn: 'span 2', borderRight: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, padding: '4px 6px', textAlign: 'right' }}>SCHOOL FEES FOR NEXT TERM</div>
-                            <div style={{ padding: '4px 6px', textAlign: 'right' }}>{getPreschoolBillTotal()}</div>
+                            <div style={{ padding: '4px 6px', textAlign: 'right' }}>{getCardBillTotal()}</div>
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, fontSize: '10.5px' }}>
                             <div style={{ borderRight: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, padding: '4px', textAlign: 'center' }}>2.</div>
                             <div style={{ borderRight: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, padding: '4px 6px', fontWeight: 700 }}>ARREARS FROM PREVIOUS TERM</div>
                             <div style={{ padding: '0 4px', display: 'flex', alignItems: 'center' }}>
-                              <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={meta?.arrears !== undefined ? meta.arrears : '0.00'} onChange={e => setMetaField('arrears', e.target.value)} />
+                              <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={meta?.arrears ?? liveArrears} onChange={e => setMetaField('arrears', e.target.value)} />
                             </div>
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1.5px solid ${isPreschool2 ? accentColor : '#000'}`, fontSize: '10.5px' }}>
@@ -2060,31 +2000,23 @@ export default function ReportEditor({
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1px solid #000` }}>
                             <div style={{ borderRight: `1.5px solid #000`, padding: '2px 4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>1.</div>
                             <div style={{ borderRight: `1.5px solid #000`, padding: '4px 8px', fontSize: '10.5px', display: 'grid', gridTemplateColumns: '1fr', gap: '2px' }}>
-                              <div>TUITION FEES</div>
-                              <div>MAINTENANCE</div>
-                              <div>EXAMINATION</div>
-                              <div>P.T.A</div>
-                              <div>SANITATION</div>
-                              <div>I.T SERVICES</div>
+                              {cardBillLines.map(line => <div key={line.label}>{line.label}</div>)}
                             </div>
                             <div style={{ padding: '4px', fontSize: '10.5px', display: 'grid', gridTemplateColumns: '1fr', gap: '2px', textAlign: 'right' }}>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.primaryBillTuition !== undefined ? localSettings.primaryBillTuition : '700.00'} onChange={e => setLocalSettings({ ...localSettings, primaryBillTuition: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.primaryBillMaint !== undefined ? localSettings.primaryBillMaint : '55.00'} onChange={e => setLocalSettings({ ...localSettings, primaryBillMaint: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.primaryBillExam !== undefined ? localSettings.primaryBillExam : '75.00'} onChange={e => setLocalSettings({ ...localSettings, primaryBillExam: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.primaryBillPta !== undefined ? localSettings.primaryBillPta : '10.00'} onChange={e => setLocalSettings({ ...localSettings, primaryBillPta: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.primaryBillSanitation !== undefined ? localSettings.primaryBillSanitation : '30.00'} onChange={e => setLocalSettings({ ...localSettings, primaryBillSanitation: e.target.value })} /></div>
-                              <div><input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={localSettings?.primaryBillIt !== undefined ? localSettings.primaryBillIt : '30.00'} onChange={e => setLocalSettings({ ...localSettings, primaryBillIt: e.target.value })} /></div>
+                              {cardBillLines.map((line, index) => (
+                                <div key={line.label}><input aria-label={line.label} style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={line.amount} onChange={e => setMetaField('billLines', cardBillLines.map((item, i) => i === index ? { ...item, amount: e.target.value } : item))} /></div>
+                              ))}
                             </div>
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1.5px solid #000`, fontWeight: 700, fontSize: '10.5px' }}>
                             <div style={{ gridColumn: 'span 2', borderRight: `1.5px solid #000`, padding: '4px 6px', textAlign: 'right' }}>SCHOOL FEES FOR NEXT TERM</div>
-                            <div style={{ padding: '4px 6px', textAlign: 'right' }}>{getPrimaryBillTotal()}</div>
+                            <div style={{ padding: '4px 6px', textAlign: 'right' }}>{getCardBillTotal()}</div>
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1.5px solid #000`, fontSize: '10.5px' }}>
                             <div style={{ borderRight: `1.5px solid #000`, padding: '4px', textAlign: 'center' }}>2.</div>
                             <div style={{ borderRight: `1.5px solid #000`, padding: '4px 6px', fontWeight: 700 }}>ARREARS FROM PREVIOUS TERM</div>
                             <div style={{ padding: '0 4px', display: 'flex', alignItems: 'center' }}>
-                              <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={meta?.arrears !== undefined ? meta.arrears : '0.00'} onChange={e => setMetaField('arrears', e.target.value)} />
+                              <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'right', fontSize: 'inherit' }} value={meta?.arrears ?? liveArrears} onChange={e => setMetaField('arrears', e.target.value)} />
                             </div>
                           </div>
                           <div style={{ display: 'grid', gridTemplateColumns: '35px 1fr 90px', borderBottom: `1.5px solid #000`, fontSize: '10.5px' }}>
@@ -2116,7 +2048,7 @@ export default function ReportEditor({
                     <div>1. FULL OR HALF (50%) OF THE SCHOOL FEES MUST BE PAID WITHIN THE FIRST WEEK OF RE-OPENING.</div>
                     <div>2. THE BALANCE OF THE SCHOOL FEES SHOULD BE SETTLED AFTER MID-TERMS.</div>
                     <div>3. ALL OUTSTANDING BILLS (ARREARS) SHOULD BE PAID BEFORE SCHOOL RE-OPENS.</div>
-                    <div>{momoLine('0597415824')}</div>
+                    <div>{momoLine}</div>
                   </div>
 
 

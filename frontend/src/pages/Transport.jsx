@@ -280,7 +280,7 @@ export default function Transport({
       
       const studentSaved = await syncWithBackend?.('students', newStudent, 'add');
       if (!studentSaved) return setTransportMessage('The new student could not be saved, so enrollment was cancelled.');
-      setStudents([...students, newStudent]);
+      setStudents(previous => [...previous, newStudent]);
 
       const newEnrollment = {
         id: `e-${Date.now()}`,

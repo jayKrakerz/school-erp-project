@@ -336,6 +336,101 @@ class ServerFoundationTests(unittest.TestCase):
         self.assertEqual(self.request('POST', '/api/send-sms', {'phone': '1', 'message': 'x'}, token=teacher_token)[0], 403)
 
 
+    def seed_fees(self):
+        data = server.load_data()
+        cfg = data['schools']['a']
+        cfg['schoolInfo'] = {'term': 'TERM 1', 'academicYear': '2026/2027'}
+        cfg['feeConfig'] = {'BASIC 1': 700.5, 'BASIC 2': 800}
+        cfg['allClasses'] = ['BASIC 1', 'BASIC 2']
+        student = lambda sid, **extra: {'id': 'id-' + sid, 'sid': sid, 'class': 'BASIC 1', 'schoolId': 'a', 'prevArrears': 0, **extra}
+        data['students'] = [student('owes'), student('paid'), student('credit'), student('half', discountType='partial', discountValue=200.5),
+                            student('free', discountType='full', prevArrears=50), student('bus'), student('top', **{'class': 'BASIC 2'}),
+                            {**student('other'), 'schoolId': 'b', 'prevArrears': 7}]
+        data['transportRoutes'] = [{'id': 'r1', 'fee': 100, 'schoolId': 'a'}]
+        data['studentTransport'] = [{'id': 't1', 'studentId': 'id-bus', 'routeId': 'r1', 'status': 'active', 'schoolId': 'a'}]
+        data['payments'] = [{'id': 'old1', 'studentSid': 'owes', 'amount': 500.25, 'schoolId': 'a'},
+                            {'id': 'old2', 'studentSid': 'paid', 'amount': 700.5, 'schoolId': 'a'},
+                            {'id': 'old3', 'studentSid': 'credit', 'amount': 750.5, 'schoolId': 'a'}]
+        server.save_data(data)
+
+    def arrears(self):
+        return {s['sid']: s.get('prevArrears') for s in server.load_data()['students']}
+
+    def owed(self, sid):
+        data = server.load_data(); cfg = data['schools']['a']
+        student = next(s for s in data['students'] if s['sid'] == sid)
+        paid = sum(p['amount'] for p in data['payments'] if p['studentSid'] == sid and p.get('termId') == cfg['schoolInfo'].get('termId'))
+        return round(server.student_total_due(data, 'a', cfg, student) - paid, 2)
+
+    def test_new_term_carries_balances_and_can_be_undone(self):
+        self.seed_fees()
+        before = self.arrears()
+        start = {'term': 'TERM 2', 'academicYear': '2026/2027', 'lastEventId': None}
+        self.assertEqual(self.request('POST', '/api/terms/start', start, token=self.tokens['accountant-a'])[0], 403)
+        status, body = self.request('POST', '/api/terms/start', start)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.arrears(), {'owes': 200.25, 'paid': 0, 'credit': -50, 'half': 500, 'free': 0, 'bus': 800.5, 'top': 800, 'other': 7})
+        self.assertEqual(body['summary']['owing'], 4)
+        self.assertEqual((self.owed('owes'), self.owed('paid'), self.owed('credit')), (900.75, 700.5, 650.5))
+        self.assertEqual(self.request('POST', '/api/terms/start', start)[0], 409)  # double click
+        event = body['schoolInfo']['lastTermEvent']['id']
+
+        # New payments count for the new term, whatever the client claims.
+        self.assertEqual(self.request('POST', '/api/data/payments/add', {'id': 'new', 'studentSid': 'owes', 'amount': 900.75, 'termId': 'term-0'})[0], 201)
+        self.assertEqual(self.owed('owes'), 0)
+        # An old browser tab cannot change the term by saving school details.
+        self.request('POST', '/api/data/schoolInfo', {'phone': '1', 'term': 'TERM 1', 'termId': 'term-0'})
+        info = server.load_data()['schools']['a']['schoolInfo']
+        self.assertEqual((info['term'], info['phone'], info['termId']), ('TERM 2', '1', body['schoolInfo']['termId']))
+        # Deleting last term's payment puts the debt back; restoring removes it again.
+        moved = self.request('POST', '/api/recycle/payments/old2', {})[1]
+        self.assertEqual(self.owed('paid'), 1401)
+        self.assertEqual(self.request('POST', '/api/recycle/%s/restore' % moved['item']['id'], {})[0], 200)
+        self.assertEqual(self.owed('paid'), 700.5)
+
+        self.assertEqual(self.request('POST', '/api/terms/undo', {'lastEventId': event})[0], 200)
+        self.assertEqual(self.arrears(), before)
+        self.assertEqual(server.load_data()['schools']['a']['schoolInfo']['term'], 'TERM 1')
+        self.assertEqual(self.owed('owes'), round(700.5 - 500.25 - 900.75, 2))  # both payments now sit in term 1
+        self.assertEqual(self.request('POST', '/api/terms/undo', {'lastEventId': None})[0], 400)
+
+    def test_student_restored_after_term_change_still_owes(self):
+        self.seed_fees()
+        moved = self.request('POST', '/api/recycle/students/owes', {})[1]
+        status, body = self.request('POST', '/api/terms/start', {'term': 'TERM 2', 'academicYear': '2026/2027'})
+        self.assertEqual((status, body['summary']['owing']), (200, 3))
+        self.assertEqual(self.request('POST', '/api/recycle/%s/restore' % moved['item']['id'], {})[0], 200)
+        self.assertEqual(self.owed('owes'), 900.75)
+        self.request('POST', '/api/terms/undo', {'lastEventId': body['schoolInfo']['lastTermEvent']['id']})
+        self.assertEqual(self.owed('owes'), 200.25)
+
+    def test_promotion_graduation_repeating_and_undo(self):
+        self.seed_fees()
+        moves = {'BASIC 1': 'BASIC 2', 'BASIC 2': 'GRADUATED'}
+        self.assertEqual(self.request('POST', '/api/terms/promote', {'moves': {'BASIC 1': 'NOWHERE'}})[0], 400)
+        status, body = self.request('POST', '/api/terms/promote', {'moves': moves, 'repeating': ['id-half']})
+        self.assertEqual((status, body['summary']), (200, {'promoted': 5, 'graduated': 1, 'repeating': 1}))
+        students = {s['sid']: s for s in server.load_data()['students']}
+        self.assertEqual((students['owes']['class'], students['half']['class'], students['other']['class']), ('BASIC 2', 'BASIC 1', 'BASIC 1'))
+        self.assertEqual(students['top']['status'], 'graduated')
+        self.assertEqual(self.owed('top'), 0)  # no new fees after leaving, only old debt
+        self.assertEqual(self.request('POST', '/api/terms/undo', {'lastEventId': body['schoolInfo']['lastTermEvent']['id']})[0], 200)
+        students = {s['sid']: s for s in server.load_data()['students']}
+        self.assertEqual(students['owes']['class'], 'BASIC 1')
+        self.assertNotIn('status', students['top'])
+
+    def test_accountant_sees_pay_but_not_staff_documents(self):
+        token = self.tokens['accountant-a']
+        self.request('POST', '/api/data/staff/add', {'id': 'st1', 'name': 'T', 'grossSalary': 100, 'documents': [{'name': 'contract'}]})
+        staff = self.request('GET', '/api/data', token=token)[1]['staff']
+        self.assertEqual(staff[0]['grossSalary'], 100)
+        self.assertNotIn('documents', staff[0])
+        self.assertEqual(self.request('POST', '/api/data/staff/update/st1', {'grossSalary': 150, 'documents': []}, token=token)[0], 200)
+        stored = server.load_data()['staff'][0]
+        self.assertEqual((stored['grossSalary'], stored['documents']), (150, [{'name': 'contract'}]))
+        self.assertEqual(self.request('POST', '/api/data/staff', [], token=token)[0], 403)
+        self.assertEqual(self.request('GET', '/api/data', token=self.tokens['teacher-a'])[1]['staff'], [])
+
     def test_polling_only_sends_what_changed(self):
         def poll(version='', hashes=None, token=None):
             status, body = self.request('GET', '/api/data', token=token, headers={

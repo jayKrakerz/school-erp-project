@@ -83,7 +83,8 @@ The whole dataset for the caller's school, already filtered. Response includes:
 ```
 For TEACHER/ACCOUNTANT-restricted roles: `students` is limited to the assigned
 class, `payments`/`reports` follow, and admin-only collections (`users`, `staff`,
-`deleted`, `activity_log`) come back empty. **User objects never include passwords.**
+`deleted`, `activity_log`) come back empty. Accountants do receive `staff`, without
+`documents`, because they prepare payroll. **User objects never include passwords.**
 
 ### Focused reads (auth)
 | Method | Path | Returns |

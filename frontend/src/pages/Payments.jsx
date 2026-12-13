@@ -6,10 +6,11 @@ import { dateKey, isDateInPeriod, parseDate } from '../utils/date';
 import { usePagination, useUrlFilters } from '../workflows/finance';
 import { useFeedback } from '../context/FeedbackContext';
 import { backendRequest } from '../services/apiClient';
+import { isCurrentTermPayment, termLabel } from '../utils/fees';
 
 applyPlugin(jsPDF);
 
-const PERIODS = new Set(['all', 'today', 'week', 'month']);
+const PERIODS = new Set(['all', 'term', 'today', 'week', 'month']);
 
 const getInitialPeriod = (initialPeriod) => {
   const propPeriod = typeof initialPeriod === 'string' ? initialPeriod.toLowerCase() : initialPeriod;
@@ -53,7 +54,7 @@ export default function Payments({
     if (initialPeriod) setUrlFilters(previous => ({ ...previous, period: getInitialPeriod(initialPeriod), page: '1' }));
   }, [initialPeriod]);
 
-  const filterByTime = (p) => filter === 'all' || isDateInPeriod(p.date, filter);
+  const filterByTime = (p) => filter === 'all' || (filter === 'term' ? isCurrentTermPayment(p, schoolInfo) : isDateInPeriod(p.date, filter));
 
   const filteredPayments = payments
     .filter(p =>
@@ -115,7 +116,7 @@ export default function Payments({
       const code = `${(p.studentName || 'STU').substring(0, 3).toUpperCase()}-P${(p.id || '0000').toString().slice(-4)}`;
       doc.text(`Receipt: ${code}`, x + 15, cy); cy += 4;
       doc.text(`Student: ${(p.studentName || 'UNKNOWN').toUpperCase()}`, x + 15, cy); cy += 4;
-      doc.text(`Class: ${p.studentClass || 'N/A'}  |  Date: ${p.date}  |  Year: ${schoolInfo.academicYear}  |  ${schoolInfo.term}`, x + 15, cy);
+      doc.text(`Class: ${p.studentClass || 'N/A'}  |  Date: ${p.date}  |  Year: ${p.academicYear || schoolInfo.academicYear}  |  ${p.term || schoolInfo.term}`, x + 15, cy);
       doc.autoTable({
         startY: cy + 4,
         margin: { left: x + 15, right: (210 - (x + w)) + 15 },
@@ -291,6 +292,7 @@ export default function Payments({
           </div>
           <select aria-label="Time period" className="btn btn-outline" value={filter} onChange={e => setUrlFilters(previous => ({ ...previous, period: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
             <option value="all">Time: All Time</option>
+            <option value="term">Time: This Term</option>
             <option value="today">Time: Today</option>
             <option value="week">Time: This Week</option>
             <option value="month">Time: This Month</option>
@@ -342,7 +344,7 @@ export default function Payments({
                     <td>
                       <input type="checkbox" checked={visibleSelectedPayments.includes(p.id)} onChange={() => toggleSelection(p.id)} aria-label={`Select payment for ${p.studentName || 'student'} on ${dateKey(p.date) || p.date}`} />
                     </td>
-                    <td style={{ fontSize: '13px' }}>{p.date}</td>
+                    <td style={{ fontSize: '13px' }}>{p.date}{p.term && <small style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)' }}>{termLabel(p)}</small>}</td>
                     <td style={{ fontWeight: 600 }}>{p.studentName}</td>
                     <td>{p.studentClass || 'N/A'}</td>
                     <td style={{ fontWeight: 800, color: 'var(--success)' }}>

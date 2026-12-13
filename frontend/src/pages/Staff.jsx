@@ -513,7 +513,6 @@ export default function Staff({
 
   return (
     <section className="view active staff-page-view">
-      {userRole === 'ACCOUNTANT' && <p className="app-data-notice" role="note">Staff records are only shared with administrators, so this list and the payroll totals are empty for your account. Ask an administrator for the payroll figures.</p>}
       <style>{`
         @media (max-width: 600px) {
           .staff-edit-form .form-group { width: 100% !important; }

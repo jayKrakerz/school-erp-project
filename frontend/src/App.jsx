@@ -23,6 +23,9 @@ import StudentProfile from './StudentProfile';
 import DashboardChart from './DashboardChart';
 import SyncManager from './components/SyncManager';
 import ChangePasswordModal from './components/ChangePasswordModal';
+import TermManager from './components/TermManager';
+import FeeSettings from './components/FeeSettings';
+import { isCurrentTermPayment, roundMoney, studentFees, termLabel } from './utils/fees';
 import { useBranding } from './context/BrandingContext';
 import { useFeedback } from './context/FeedbackContext';
 import StudentRegisterModal from './components/StudentRegisterModal';
@@ -30,6 +33,8 @@ import Pagination from './components/ui/Pagination';
 import usePagination from './hooks/usePagination';
 
 applyPlugin(jsPDF);
+
+const GRADUATES_FILTER = 'GRADUATES_FILTER';
 
 const Payments = lazy(() => import('./pages/Payments'));
 const Staff = lazy(() => import('./pages/Staff'));
@@ -318,47 +323,7 @@ export default function App() {
     }
   }, [allClasses]);
 
-  const getTermFee = (className) => {
-    const cls = (className || '').toUpperCase();
-    if (cls in feeConfig) return feeConfig[cls];
-    // Otherwise the closest group fee: "BASIC 6" covers "BASIC 6 A".
-    const group = Object.keys(feeConfig).filter(key => cls.includes(key)).sort((a, b) => b.length - a.length)[0];
-    return group ? feeConfig[group] : 1000; // Default fallback
-  };
-
-  const calculateStudentFees = (student) => {
-    if (!student) return { currentFee: 0, totalDue: 0, originalFee: 0, prevArrears: 0 };
-    const originalFee = getTermFee(student.class);
-    let currentFee = originalFee;
-    let totalDue = 0;
-
-    if (student.discountType === 'full') {
-      currentFee = 0;
-      totalDue = 0;
-    } else if (student.discountType === 'partial') {
-      currentFee = Math.max(0, originalFee - (parseFloat(student.discountValue) || 0));
-      totalDue = currentFee + (parseFloat(student.prevArrears) || 0);
-    } else {
-      currentFee = originalFee;
-      totalDue = currentFee + (parseFloat(student.prevArrears) || 0);
-    }
-
-    // Add Transport Fee if enrolled
-    const enrollment = transportEnrollments.find(e => e.studentId === student.id && e.status === 'active');
-    if (enrollment) {
-      const route = transportRoutes.find(r => r.id === enrollment.routeId);
-      if (route) {
-        totalDue += parseFloat(route.fee) || 0;
-      }
-    }
-
-    return {
-      originalFee,
-      currentFee,
-      totalDue,
-      prevArrears: parseFloat(student.prevArrears) || 0
-    };
-  };
+  const calculateStudentFees = (student) => studentFees(student, { feeConfig, enrollments: transportEnrollments, routes: transportRoutes });
 
   const generateStudentID = (className, offset = 0) => {
     const levels = [
@@ -375,8 +340,10 @@ export default function App() {
     const currentYearStr = (schoolInfo.academicYear || '').split('/')[1] || new Date().getFullYear().toString();
     const completionYear = parseInt(currentYearStr) + yearsRemaining;
 
-    const studentsInYear = (students || []).filter(s => s && s.sid && s.sid.startsWith(completionYear.toString())).length;
-    const nextNum = (studentsInYear + 1 + offset).toString().padStart(3, '0');
+    // Follow the highest number ever used: an ID must not be reused, as payments are matched by it.
+    const used = [...allStudents, ...deleted.map(item => item?.record || item)]
+      .map(s => new RegExp(`^${completionYear}-STU(\\d+)$`).exec(s?.sid || '')?.[1]).filter(Boolean).map(Number);
+    const nextNum = (Math.max(0, ...used) + 1 + offset).toString().padStart(3, '0');
 
     return `${completionYear}-STU${nextNum}`;
   };
@@ -430,7 +397,10 @@ export default function App() {
     return () => document.removeEventListener('keydown', closeOnEscape);
   }, [sidebarOpen, isMobileNav]);
 
-  const [students, setStudents] = useState([]);
+  // Graduates stay on record for any fees they owe, but are left out of every class list.
+  const [allStudents, setStudents] = useState([]);
+  const students = useMemo(() => allStudents.filter(s => s?.status !== 'graduated'), [allStudents]);
+  const graduates = useMemo(() => allStudents.filter(s => s?.status === 'graduated'), [allStudents]);
   const [payments, setPayments] = useState([]);
   const [reports, setReports] = useState([]);
   const [loadingReportId, setLoadingReportId] = useState(null);
@@ -505,18 +475,21 @@ export default function App() {
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   }, [filteredStudents, searchQuery, studentFilter]);
 
+  // Each term has its own report card. Cards from before terms were recorded count as current.
+  const isCurrentTermReport = (report) => (!report?.term || report.term === schoolInfo.term) &&
+    (!report?.academicYear || !schoolInfo.academicYear || report.academicYear === schoolInfo.academicYear);
+
   const completedVisibleReportCount = useMemo(() => {
     const completedIds = new Set((filteredReports || [])
-      .filter(report => (!schoolInfo.term || !report.term || report.term === schoolInfo.term) &&
-        (!schoolInfo.academicYear || !report.academicYear || report.academicYear === schoolInfo.academicYear))
+      .filter(isCurrentTermReport)
       .map(report => report.studentId || report.studentSid));
     return visibleReportStudents.filter(student => completedIds.has(student.id) || completedIds.has(student.sid)).length;
   }, [filteredReports, visibleReportStudents, schoolInfo.term, schoolInfo.academicYear]);
 
   const visibleReportRecordCount = useMemo(() => {
     const studentIds = new Set(visibleReportStudents.flatMap(student => [student.id, student.sid, student.name]).filter(Boolean));
-    return (filteredReports || []).filter(report => studentIds.has(report.studentId) || studentIds.has(report.studentSid) || studentIds.has(report.studentName)).length;
-  }, [filteredReports, visibleReportStudents]);
+    return (filteredReports || []).filter(isCurrentTermReport).filter(report => studentIds.has(report.studentId) || studentIds.has(report.studentSid) || studentIds.has(report.studentName)).length;
+  }, [filteredReports, visibleReportStudents, schoolInfo.term, schoolInfo.academicYear]);
 
   const getPaymentDate = (val) => {
     if (!val) return new Date();
@@ -1129,13 +1102,6 @@ export default function App() {
 
     const revenue = pList.reduce((sum, p) => sum + (parseFloat(p?.amount) || 0), 0);
 
-    const expected = sList.reduce((sum, s) => {
-      const fees = calculateStudentFees(s);
-      return sum + fees.totalDue;
-    }, 0);
-
-    const arrears = Math.max(0, expected - revenue);
-
     const now = new Date();
     const todayStr = now.toLocaleDateString();
 
@@ -1179,13 +1145,13 @@ export default function App() {
     const feedingRevenue = (feedingRecords || []).reduce((sum, r) => sum + (parseFloat(r.totalIncome) || 0), 0);
 
     return {
-      total, males, females, revenue, arrears,
+      total, males, females, revenue,
       todayRevenue, todayCount: todayPays.length,
       weekRevenue, weekCount: weekPays.length,
       monthRevenue, monthCount: monthPays.length,
       todayLogins, weekLogins, monthLogins,
       todaySignups, weekSignups, monthSignups,
-      expected, totalExpenses, feedingRevenue, netProfit: (revenue + feedingRevenue) - totalExpenses
+      totalExpenses, feedingRevenue, netProfit: (revenue + feedingRevenue) - totalExpenses
     };
   }, [students, payments, feeConfig, filteredStudents, filteredPayments, activityLog, expenditures, feedingRecords]);
 
@@ -1194,27 +1160,30 @@ export default function App() {
     const paymentTotals = {};
 
     (Array.isArray(payments) ? payments : []).forEach(p => {
-      if (!p || !p.studentSid) return;
+      if (!p || !p.studentSid || !isCurrentTermPayment(p, schoolInfo)) return;
       paymentTotals[p.studentSid] = (paymentTotals[p.studentSid] || 0) + (parseFloat(p.amount) || 0);
     });
 
-    (Array.isArray(students) ? students : []).forEach(s => {
+    allStudents.forEach(s => {
       if (!s || !s.sid) return;
       const fees = calculateStudentFees(s);
       const totalExpected = fees.totalDue;
       const paid = paymentTotals[s.sid] || 0;
       balances[s.sid] = {
         totalPaid: paid,
-        balance: Math.max(0, totalExpected - paid),
+        balance: Math.max(0, roundMoney(totalExpected - paid)),
+        net: roundMoney(totalExpected - paid), // negative means credit
         isArrears: (parseFloat(s.prevArrears) || 0) > 0
       };
     });
     return balances;
-  }, [students, payments, feeConfig, transportEnrollments, transportRoutes]);
+  }, [allStudents, payments, feeConfig, transportEnrollments, transportRoutes, schoolInfo.termId]);
+  const studentsOwing = allStudents.filter(s => (studentBalances[s.sid]?.balance || 0) > 0);
+  const totalArrears = studentsOwing.reduce((sum, s) => sum + studentBalances[s.sid].balance, 0);
 
   // The server only sends payments to these roles, so no one else's balances are real.
   const canSeeFees = ['ADMIN', 'ACCOUNTANT'].includes((user?.role || '').toUpperCase());
-  const reminderStudents = canSeeFees ? students.filter(s => (studentBalances[s.sid]?.balance || 0) > 0) : [];
+  const reminderStudents = canSeeFees ? studentsOwing : [];
 
   const sendReminders = async () => {
     if (!smsEnabled) return feedback.toast.error('SMS is not enabled, so no reminders were sent.');
@@ -1238,7 +1207,7 @@ export default function App() {
   };
 
   const displayStudents = useMemo(() => {
-    return filteredStudents
+    return (studentFilter === GRADUATES_FILTER ? graduates : filteredStudents)
       .filter(s => {
         if (!s) return false;
         const stats = studentBalances[s.sid] || { balance: 0, isArrears: false };
@@ -1253,7 +1222,7 @@ export default function App() {
         const matchesGender = genderFilter === 'all' ? true : s.gender === genderFilter;
 
         return matchesArrears && matchesGender &&
-          (!studentFilter || (s.class || '').trim().toUpperCase() === studentFilter.trim().toUpperCase()) &&
+          (!studentFilter || studentFilter === GRADUATES_FILTER || (s.class || '').trim().toUpperCase() === studentFilter.trim().toUpperCase()) &&
           (!searchQuery ||
             (s.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
             (s.sid || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1267,7 +1236,7 @@ export default function App() {
         if (studentSort === 'class') return a.class.localeCompare(b.class);
         return 0;
       });
-  }, [students, studentBalances, arrearsFilter, genderFilter, studentFilter, searchQuery, studentSort, filteredStudents]);
+  }, [students, studentBalances, arrearsFilter, genderFilter, studentFilter, searchQuery, studentSort, filteredStudents, graduates]);
 
   const studentPagination = usePagination({ items: displayStudents, initialPageSize: 25 });
   const reportPagination = usePagination({ items: visibleReportStudents, initialPageSize: 25 });
@@ -1597,8 +1566,8 @@ export default function App() {
     };
     if (editingStudent) {
       const updated = { ...editingStudent, ...studentData };
-      const previous = students;
-      const updatedList = students.map(s => s.id === editingStudent.id ? updated : s);
+      const previous = allStudents;
+      const updatedList = allStudents.map(s => s.id === editingStudent.id ? updated : s);
       setStudents(updatedList);
       const saved = await syncWithBackend('students', updated, 'update', editingStudent.id);
       if (!saved) {
@@ -1624,8 +1593,8 @@ export default function App() {
   };
 
   const handleUpdateStudentPhoto = async (id, photoUrl) => {
-    const previous = students;
-    const updatedStudents = students.map(student => student.id === id ? { ...student, photoUrl } : student);
+    const previous = allStudents;
+    const updatedStudents = allStudents.map(student => student.id === id ? { ...student, photoUrl } : student);
     setStudents(updatedStudents);
     if (selectedProfile && selectedProfile.id === id) {
       setSelectedProfile(prev => ({ ...prev, photoUrl }));
@@ -1642,7 +1611,7 @@ export default function App() {
   };
 
   const deleteStudent = async (id) => {
-    const student = students.find(x => x.id === id);
+    const student = allStudents.find(x => x.id === id);
     if (!student || !await feedback.confirm({ title: 'Move student to Recycle Bin?', message: `${student.name} (${student.sid}) can be restored during the retention period.`, confirmLabel: 'Move to Recycle Bin' })) return;
     try {
       const response = await fetch(`${CONFIG.backendUrl}/recycle/students/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ reason: 'Removed from student list' }) });
@@ -1835,7 +1804,7 @@ export default function App() {
     return true;
   };
 
-  const handleOpenReport = async (student) => {
+  const handleOpenReport = async (student, savedReport = null) => {
     if (!student || (!student.id && !student._id)) { feedback.toast.error("Student ID not found."); return; }
     setLoadingReportId(student.id || student._id);
     
@@ -1850,18 +1819,24 @@ export default function App() {
     }
 
     // 2. Fetch/Prepare record data
-    const studentReports = (reports || []).filter(r => r.studentId === student.id || (r.studentId === undefined && (r.studentSid === student.sid || r.studentName === student.name)));
-    const reportData = studentReports.find(r => r.templateId === template?.id) || studentReports[0];
+    const studentReports = (reports || []).filter(r => isReportFor(r, student) && isCurrentTermReport(r));
+    const reportData = savedReport || studentReports.find(r => r.templateId === template?.id) || studentReports[0];
     
     // 3. Inject current balance for arrears pre-filling
-    const fees = calculateStudentFees(student);
-    const paid = (payments || []).filter(p => p.studentSid === student.sid).reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-    const hydratedStudent = { ...student, balance: Math.max(0, fees.totalDue - paid) };
+    const hydratedStudent = withBalance(student);
 
     // 4. Update state and navigate — useEffect below clears loading after activeReport commits
     setActiveReport({ student: hydratedStudent, template, reportData });
     navigate(`/edit-report/${student.id || student._id}`);
   };
+
+  const isReportFor = (report, student) => Boolean(student) && (report.studentId === student.id ||
+    (report.studentId === undefined && (report.studentSid === student.sid || report.studentName === student.name)));
+  const termAttendance = useMemo(() => schoolInfo.termStartedOn
+    ? Object.fromEntries(Object.entries(attendance || {}).filter(([day]) => day >= schoolInfo.termStartedOn))
+    : attendance, [attendance, schoolInfo.termStartedOn]);
+  // Only roles that receive payments can work out a balance; others leave it blank on the card.
+  const withBalance = (student) => student && { ...student, balance: canSeeFees ? studentBalances[student.sid]?.balance : undefined };
 
   const handleSaveStudentReport = async (reportData) => {
     try {
@@ -2095,7 +2070,7 @@ export default function App() {
     const excelRows = [];
 
     classStudents.forEach(s => {
-      const studentReports = (reports || []).filter(r => r.studentId === s.id || (r.studentId === undefined && (r.studentSid === s.sid || r.studentName === s.name)));
+      const studentReports = (reports || []).filter(r => isReportFor(r, s) && isCurrentTermReport(r));
       const r = studentReports.find(rep => rep.type === 'manual') || studentReports[0];
 
       const row = {
@@ -2226,7 +2201,7 @@ export default function App() {
 
       const activeCurrency = currencySymbol;
 
-      const studentObj = students.find(s => s.sid === p.studentSid || s.name === p.studentName);
+      const studentObj = allStudents.find(s => s.sid === p.studentSid || s.name === p.studentName);
       const fees = calculateStudentFees(studentObj);
 
       doc.autoTable({
@@ -2457,23 +2432,16 @@ export default function App() {
       feedback.toast.error('Only administrators and accountants can record payments.');
       return false;
     }
-    const sList = user?.role === 'TEACHER' ? filteredStudents : students;
-    const student = sList.find(s => s.id === studentId);
+    const student = allStudents.find(s => s.id === studentId);
     if (!student) return;
 
     const numericAmount = Number(amount);
-    const totalPaidSoFar = payments
-      .filter(p => p.studentSid === student.sid)
-      .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-
-    const fees = calculateStudentFees(student);
-    const totalExpected = fees.totalDue;
-    const outstanding = Math.max(0, totalExpected - totalPaidSoFar);
+    const outstanding = studentBalances[student.sid]?.balance || 0;
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > outstanding) {
       feedback.toast.error(`Enter an amount between 0.01 and ${currencySymbol}${convertAmount(outstanding).toLocaleString()}.`);
       return false;
     }
-    const newBalance = outstanding - numericAmount;
+    const newBalance = roundMoney(outstanding - numericAmount);
 
     const studentPayments = payments
       .filter(p => p.studentSid === student.sid);
@@ -2494,6 +2462,9 @@ export default function App() {
       paymentMethod: method,
       method,
       date: new Date().toISOString().split('T')[0],
+      termId: schoolInfo.termId, // the server sets these itself when it saves
+      term: schoolInfo.term,
+      academicYear: schoolInfo.academicYear,
       syncStatus: networkStatus === 'online' ? 'saving' : 'queued'
     };
     setPayments(prev => [...prev, newPay]);
@@ -2511,14 +2482,8 @@ export default function App() {
       notifications.push(sendSMS(student.contact, `Payment received for ${student.name}. Thank you.`));
 
       // 2. Outstanding Balance SMS
-      const fees = calculateStudentFees(student);
-      const totalFees = fees.totalDue;
-      const paidSoFar = [...payments.filter(p => p.studentSid === student.sid), newPay]
-        .reduce((sum, p) => sum + parseFloat(p.amount), 0);
-      const balance = totalFees - paidSoFar;
-
-      if (balance > 0) {
-        notifications.push(sendSMS(student.contact, `${student.name} has an outstanding balance of ₵ ${balance.toLocaleString()}. Please pay as soon as possible.`));
+      if (newBalance > 0) {
+        notifications.push(sendSMS(student.contact, `${student.name} has an outstanding balance of ₵ ${newBalance.toLocaleString()}. Please pay as soon as possible.`));
       }
       const smsResults = await Promise.all(notifications);
       if (smsResults.some(result => !result)) feedback.toast.warning('Payment saved, but one or more SMS notifications were not sent.');
@@ -2915,7 +2880,7 @@ export default function App() {
               <section className="view active dashboard-view">
                 <div className="dashboard-hero">
                   <div>
-                    <span className="dashboard-eyebrow"><CalendarDays size={14} /> {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+                    <span className="dashboard-eyebrow"><CalendarDays size={14} /> {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}{termLabel(schoolInfo) && ` · ${termLabel(schoolInfo)}`}</span>
                     <h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, {(user?.name || 'Admin').split(' ')[0]}</h1>
                     <p>{canSeeFees ? 'Here is the latest financial and operational overview for' : user?.assignedClass ? `You are looking after ${user.assignedClass} at` : 'Welcome to'} {schoolInfo.schoolName || 'your school'}.</p>
                   </div>
@@ -2930,7 +2895,7 @@ export default function App() {
                 <div className="dashboard-kpi-grid">
                   <DashboardKpi icon={Users} label="Student population" value={stats.total.toLocaleString()} detail={`${stats.males} male · ${stats.females} female`} tone="blue" onClick={() => { setGenderFilter('all'); navigate('/students'); }} />
                   {user?.role?.toUpperCase() !== 'TEACHER' && <DashboardKpi icon={Banknote} label="Total revenue" value={`${currencySymbol}${convertAmount(stats.revenue).toLocaleString()}`} detail={`${stats.monthCount} payments this month`} tone="green" onClick={() => navigate('/payments')} />}
-                  {canSeeFees && <DashboardKpi icon={Wallet} label="Outstanding arrears" value={`${currencySymbol}${convertAmount(stats.arrears).toLocaleString()}`} detail="Across active student accounts" tone="amber" onClick={() => { setStudentFilter(''); setArrearsFilter('current'); navigate('/students'); }} />}
+                  {canSeeFees && <DashboardKpi icon={Wallet} label="Outstanding arrears" value={`${currencySymbol}${convertAmount(totalArrears).toLocaleString()}`} detail={`${studentsOwing.length} student${studentsOwing.length === 1 ? '' : 's'} owing`} tone="amber" onClick={() => { setStudentFilter(''); setArrearsFilter('current'); navigate('/students'); }} />}
                   {user?.role?.toUpperCase() !== 'TEACHER' && <DashboardKpi icon={stats.netProfit >= 0 ? TrendingUp : TrendingDown} label={`Net ${stats.netProfit >= 0 ? 'profit' : 'loss'}`} value={`${currencySymbol}${convertAmount(stats.netProfit).toLocaleString()}`} detail={`${currencySymbol}${convertAmount(stats.totalExpenses).toLocaleString()} total expenditure`} tone={stats.netProfit >= 0 ? 'green' : 'red'} onClick={() => navigate('/expenditure')} />}
                 </div>
 
@@ -3061,6 +3026,7 @@ export default function App() {
                               {Array.from(new Set([...(allClasses || []), ...students.map(s => (s.class || '').trim()).filter(Boolean)])).map(c => (
                                 <option key={c} value={c}>{c}</option>
                               ))}
+                              {graduates.length > 0 && <option value={GRADUATES_FILTER}>Graduates ({graduates.length})</option>}
                             </select>
 
                           </div>
@@ -3335,8 +3301,8 @@ export default function App() {
                   existingReport={activeReport.reportData}
                   onSave={handleSaveStudentReport}
                   onBack={() => navigate('/reports')}
-                  term={schoolInfo.term}
-                  academicYear={schoolInfo.academicYear}
+                  term={activeReport.reportData?.term || schoolInfo.term}
+                  academicYear={activeReport.reportData?.academicYear || schoolInfo.academicYear}
                   settings={settings}
                   FEE_CONFIG={feeConfig}
                   departments={departments}
@@ -3345,7 +3311,7 @@ export default function App() {
                   staff={staff}
                   isTemplateMode={activeReport.isTemplateMode}
                   targetDepartment={activeReport.targetDepartment}
-                  attendanceData={attendance}
+                  attendanceData={isCurrentTermReport(activeReport.reportData) ? termAttendance : {}}
                   user={user}
                   onUpdateSettings={(newSettings) => setSettings(prev => ({ ...prev, ...newSettings }))}
                   schoolInfo={schoolInfo}
@@ -3371,8 +3337,8 @@ export default function App() {
                   </div>
                   <div className="report-list" style={{ padding: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     {selectedStudentIds.map(id => {
-                      const student = students.find(s => s.id === id);
-                      const reportData = (reports || []).find(r => (r.studentId === student?.id || (r.studentId === undefined && (r.studentSid === student?.sid || r.studentName === student?.name))) && r.type === 'manual');
+                      const student = withBalance(students.find(s => s.id === id));
+                      const reportData = (reports || []).find(r => isReportFor(r, student) && isCurrentTermReport(r) && r.type === 'manual');
                       if (!student) return null;
                       return (
                         <div key={id} className="bulk-report-item" style={{ marginBottom: '50px' }}>
@@ -3604,8 +3570,7 @@ export default function App() {
                                         {studentReports.length > 0 ? (
                                           studentReports.map(r => (
                                             <div key={r.id} className="flex-gap" title={`Added by: ${r.addedBy || 'Admin'}`} style={{ background: 'var(--bg-page)', padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--glass-border)', fontSize: '12px' }}>
-                                              <span style={{ fontWeight: 600 }}>T{r.term}</span>
-                                              <span style={{ color: 'var(--accent)' }}>{r.grade} ({r.total})</span>
+                                              <button type="button" className="text-button" onClick={() => handleOpenReport(s, r)}>{termLabel(r) || 'Report'}</button>
                                               <button
                                                 type="button"
                                                 onClick={(e) => {
@@ -3626,7 +3591,7 @@ export default function App() {
                                                   marginLeft: '4px'
                                                 }}
                                                 title="Delete Report"
-                                                aria-label={`Delete ${s.name}'s term ${r.term} report`}
+                                                aria-label={`Delete ${s.name}'s ${termLabel(r)} report`}
                                               >
                                                 <X size={12} />
                                               </button>
@@ -3828,7 +3793,17 @@ export default function App() {
                               style={{ fontWeight: 700, fontSize: '15px' }}
                             />
                           </div>
-                          <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+                          <TermManager
+                            schoolInfo={schoolInfo}
+                            students={students}
+                            balances={studentBalances}
+                            classes={allClasses.filter(c => c && c.trim())}
+                            money={amount => `${currencySymbol}${convertAmount(amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                            backendUrl={CONFIG.backendUrl}
+                            token={token}
+                            onChanged={async nextInfo => { setSchoolInfo(nextInfo); await loadDataRef.current?.(true); }}
+                          />
+                          {!schoolInfo.termId && <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                             <div className="form-group">
                               <label>Academic Period (Year)</label>
                               <input aria-label="Academic Period (Year)"
@@ -3856,7 +3831,7 @@ export default function App() {
                                 <option>TERM 3</option>
                               </select>
                             </div>
-                          </div>
+                          </div>}
                           <div className="form-group">
                             <label>School Phone</label>
                             <input aria-label="School Phone" type="tel" value={schoolInfo.phone || ''} placeholder="Printed on report cards" onChange={e => setSchoolInfo({ ...schoolInfo, phone: e.target.value })} onBlur={() => saveSchoolInfo()} />
@@ -3902,48 +3877,27 @@ export default function App() {
                     )}
 
                     {activeSettingsTab === 'finance' && (
-                      <div className="grid-2 animate-fade-in" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '24px', padding: '10px', alignItems: 'start' }}>
-                        <div className="card shadow-lg" style={{ maxWidth: '800px', height: 'fit-content', background: '#fff' }}>
-                          <div className="flex-between mb-2">
-                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Wallet size={20} aria-hidden="true" /> Fee & Feeding Configuration</h3>
-                            <div className="flex-gap" style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-main)' }}>
-                              <span style={{ width: '100px', textAlign: 'center' }}>Term Fee</span>
-                              <span style={{ width: '100px', textAlign: 'center' }}>Feeding/Day</span>
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '15px' }}>
-                            {allClasses.filter(c => c && c.trim()).map((cls) => (
-                              <div key={cls} className="flex-between" style={{ padding: '12px', background: 'var(--bg-page)', borderRadius: '12px', border: '1px solid var(--border)' }}>
-                                <strong style={{ fontSize: '13px' }}>{cls}</strong>
-                                <div className="flex-gap">
-                                  <div style={{ position: 'relative' }}>
-                                    <input
-                                      type="number"
-                                      aria-label={`Term fee for ${cls}`}
-                                      value={getTermFee(cls)}
-                                      onChange={(e) => setFeeConfig({ ...feeConfig, [cls]: parseInt(e.target.value) || 0 })}
-                                      onBlur={() => syncWithBackend('feeConfig', feeConfig)}
-                                      style={{ width: '100px', padding: '8px 12px', textAlign: 'right', borderRadius: '10px', border: '1.5px solid var(--border)', fontWeight: 800, fontSize: '14px' }}
-                                    />
-                                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--text-main)' }}>{currencySymbol}</span>
-                                  </div>
-                                  <div style={{ position: 'relative' }}>
-                                    <input
-                                      type="number"
-                                      aria-label={`Feeding fee per day for ${cls}`}
-                                      value={feedingConfig[cls] ?? 5}
-                                      onChange={(e) => setFeedingConfig({ ...feedingConfig, [cls]: parseInt(e.target.value) || 0 })}
-                                      onBlur={() => syncWithBackend('feedingConfig', feedingConfig)}
-                                      style={{ width: '100px', padding: '8px 12px', textAlign: 'right', borderRadius: '10px', border: '1.5px solid var(--accent)', background: 'var(--accent-glow)', color: 'var(--accent)', fontWeight: 800, fontSize: '14px' }}
-                                    />
-                                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--accent)' }}>{currencySymbol}</span>
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
+                      <FeeSettings
+                        classes={allClasses.filter(c => c && c.trim())}
+                        feeConfig={feeConfig}
+                        feedingConfig={feedingConfig}
+                        schoolInfo={schoolInfo}
+                        currency={currencySymbol}
+                        onSaveFee={async (name, amount) => {
+                          const previous = feeConfig;
+                          setFeeConfig({ ...feeConfig, [name]: amount });
+                          if (await syncWithBackend('feeConfig', { [name]: amount })) return;
+                          setFeeConfig(previous);
+                          feedback.toast.error('The fee was not saved.');
+                        }}
+                        onSaveFeeding={(name, amount) => saveFeedingConfig({ ...feedingConfig, [name]: amount })}
+                        onSaveExtras={async billExtras => {
+                          const next = { ...schoolInfo, billExtras };
+                          if (!await saveSchoolInfo(next)) return;
+                          setSchoolInfo(next);
+                          feedback.toast.success('Bill items saved. New report cards will use them.');
+                        }}
+                      />
                     )}
 
                     {activeSettingsTab === 'branding' && (
@@ -4249,8 +4203,8 @@ export default function App() {
           onClose={() => setShowProfileModal(false)}
           onEdit={(s) => { setEditingStudent(s); setShowStudentModal(true); }}
           currency={currencySymbol}
-          getTermFee={getTermFee}
-          payments={user?.role === 'TEACHER' ? filteredPayments : payments}
+          fees={calculateStudentFees(selectedProfile)}
+          account={studentBalances[selectedProfile?.sid]}
           onQuickPay={async (amount) => {
             await handleProcessPayment(selectedProfile.id, amount);
             setShowProfileModal(false);
@@ -4403,11 +4357,11 @@ export default function App() {
         }}
         students={
           ['ADMIN', 'ACCOUNTANT'].includes((user?.role || '').toUpperCase())
-            ? students.filter(s => (studentBalances[s.sid]?.balance || 0) > 0)
+            ? studentsOwing
             : filteredStudents.filter(s => (studentBalances[s.sid]?.balance || 0) > 0)
         }
         currency={currencySymbol}
-        payments={['ADMIN', 'ACCOUNTANT'].includes((user?.role || '').toUpperCase()) ? payments : filteredPayments}
+        studentBalances={studentBalances}
         calculateStudentFees={calculateStudentFees}
         initialStudent={paymentStudent}
       />}
@@ -4605,8 +4559,8 @@ export default function App() {
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <strong>Date:</strong> {activeReceipt.date}<br />
-                  <strong>Academic Year:</strong> {schoolInfo.academicYear}<br />
-                  <strong>Term:</strong> {schoolInfo.term}
+                  <strong>Academic Year:</strong> {activeReceipt.academicYear || schoolInfo.academicYear}<br />
+                  <strong>Term:</strong> {activeReceipt.term || schoolInfo.term}
                 </div>
               </div>
 
@@ -4766,7 +4720,7 @@ export default function App() {
   );
 }
 
-function PaymentModal({ onClose, onSave, students, currency, payments, calculateStudentFees, initialStudent }) {
+function PaymentModal({ onClose, onSave, students, currency, studentBalances, calculateStudentFees, initialStudent }) {
   const [formData, setFormData] = useState({
     studentId: initialStudent ? initialStudent.id : '',
     amount: '',
@@ -4781,13 +4735,9 @@ function PaymentModal({ onClose, onSave, students, currency, payments, calculate
 
   const summary = useMemo(() => {
     if (!selectedStudent) return { paid: 0, balance: 0, total: 0 };
-    const paid = payments
-      .filter(p => p.studentSid === selectedStudent.sid || (p.studentName === selectedStudent.name && p.studentClass === selectedStudent.class))
-      .reduce((sum, p) => sum + (parseFloat(p.amount) || 0), 0);
-    const fees = calculateStudentFees(selectedStudent);
-    const total = fees.totalDue;
-    return { paid, balance: Math.max(0, total - paid), total };
-  }, [selectedStudent, payments, calculateStudentFees]);
+    const account = studentBalances[selectedStudent.sid] || { totalPaid: 0, balance: 0 };
+    return { paid: account.totalPaid, balance: account.balance, total: calculateStudentFees(selectedStudent).totalDue };
+  }, [selectedStudent, studentBalances, calculateStudentFees]);
 
   const remainingAfter = useMemo(() => {
     const amt = parseFloat(formData.amount) || 0;
