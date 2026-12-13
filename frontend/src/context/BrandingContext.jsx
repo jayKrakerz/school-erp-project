@@ -10,7 +10,7 @@ export const useBranding = () => {
 
 export const BrandingProvider = ({ children }) => {
   const [branding, setBranding] = useState({
-    schoolName: 'School ERP',
+    schoolName: '',
     primaryColor: '#6366f1',
     accentColor: '#10b981',
     logoUrl: '',
@@ -56,7 +56,10 @@ export const BrandingProvider = ({ children }) => {
     // Phase 4 Injector logic will live here as well
     const root = document.documentElement;
     if (data.primaryColor) root.style.setProperty('--primary', data.primaryColor);
-    if (data.accentColor) root.style.setProperty('--accent', data.accentColor);
+    if (data.accentColor) {
+      root.style.setProperty('--accent', data.accentColor);
+      root.style.setProperty('--accent-fill', data.accentColor);
+    }
   };
 
   useEffect(() => {

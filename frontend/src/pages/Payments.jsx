@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Printer, RefreshCcw, CheckSquare, Trash2, Trash, ReceiptText, WalletCards } from 'lucide-react';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import { applyPlugin } from 'jspdf-autotable';
 import { dateKey, isDateInPeriod, parseDate } from '../utils/date';
 import { usePagination, useUrlFilters } from '../workflows/finance';
 import { useFeedback } from '../context/FeedbackContext';
 import { backendRequest } from '../services/apiClient';
+
+applyPlugin(jsPDF);
 
 const PERIODS = new Set(['all', 'today', 'week', 'month']);
 
@@ -25,7 +27,7 @@ export default function Payments({
   convertAmount = (val) => val,
   backendUrl,
   token,
-  schoolInfo = { schoolName: 'TRUE STAR ACADEMY', academicYear: '2024/2025', term: 'TERM 1' },
+  schoolInfo = { schoolName: 'School', academicYear: '2024/2025', term: 'TERM 1' },
   settings = {},
   userRole = 'ADMIN',
   syncWithBackend = () => {},
@@ -83,7 +85,7 @@ export default function Payments({
     setSelectedPayments(visibleSelectedPayments.length === filteredPayments.length ? [] : filteredPayments.map(p => p.id));
 
   const printSelectedReceipts = () => {
-    if (!visibleSelectedPayments.length) return alert('Select at least one payment first.');
+    if (!visibleSelectedPayments.length) return ui.toast.warning('Select at least one payment first.');
     const selectedData = filteredPayments.filter(p => visibleSelectedPayments.includes(p.id));
     const isDouble = receiptLayout === 'A4-DOUBLE';
     const isQuad   = receiptLayout === 'A4-QUAD';
@@ -231,7 +233,7 @@ export default function Payments({
         <div className="toolbar-group no-print" style={{ flexWrap: 'wrap', gap: '8px' }}>
           {visibleSelectedPayments.length > 0 && (
             <>
-              <select className="btn btn-secondary" value={receiptLayout} onChange={e => setReceiptLayout(e.target.value)}>
+              <select aria-label="Receipt layout" className="btn btn-secondary" value={receiptLayout} onChange={e => setReceiptLayout(e.target.value)}>
                 <option value="A5">A5 Single</option>
                 <option value="A4-DOUBLE">A4 Double</option>
                 <option value="A4-QUAD">A4 Quad</option>
@@ -279,7 +281,7 @@ export default function Payments({
       <div className="card no-print" style={{ padding: '16px 20px', marginBottom: '16px' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <div className="premium-search" style={{ flex: '1 1 220px', minWidth: '180px' }}>
-            <input
+            <input aria-label="Search by student name or class"
               type="text"
               placeholder="Search by student name or class..."
               value={searchQuery}
@@ -287,13 +289,13 @@ export default function Payments({
             />
             <Search className="search-icon" size={18} aria-hidden="true" />
           </div>
-          <select className="btn btn-outline" value={filter} onChange={e => setUrlFilters(previous => ({ ...previous, period: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
+          <select aria-label="Time period" className="btn btn-outline" value={filter} onChange={e => setUrlFilters(previous => ({ ...previous, period: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
             <option value="all">Time: All Time</option>
             <option value="today">Time: Today</option>
             <option value="week">Time: This Week</option>
             <option value="month">Time: This Month</option>
           </select>
-          <select className="btn btn-outline" value={sortBy} onChange={e => setUrlFilters(previous => ({ ...previous, sort: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
+          <select aria-label="Sort payments" className="btn btn-outline" value={sortBy} onChange={e => setUrlFilters(previous => ({ ...previous, sort: e.target.value, page: '1' }))} style={{ flex: '0 0 auto' }}>
             <option value="newest">Sort: Newest First</option>
             <option value="oldest">Sort: Oldest First</option>
             <option value="amount">Sort: Highest Amount</option>

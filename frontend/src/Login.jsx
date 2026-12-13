@@ -363,7 +363,7 @@ export default function Login({ onLogin, onSignup, onRegisterInstitution, settin
             <div className="form-group" style={{ position: 'relative' }}>
               <label htmlFor="login-password">{mode === 'reset-password' ? 'New Password' : 'Password'}</label>
               <input id="login-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} required minLength={mode === 'reset-password' || isSignupLike ? 8 : undefined} placeholder="••••••••" autoComplete={mode === 'reset-password' || isSignupLike ? 'new-password' : 'current-password'} style={{ paddingRight: 90 }} />
-              <button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'} style={{ position: 'absolute', right: 8, bottom: 8, border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}>{showPassword ? 'Hide' : 'Show'}</button>
+              <button type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'} style={{ position: 'absolute', right: 8, bottom: 8, border: 0, background: 'transparent', color: '#4c1d95', cursor: 'pointer', fontWeight: 700 }}>{showPassword ? 'Hide' : 'Show'}</button>
             </div>
           )}
 

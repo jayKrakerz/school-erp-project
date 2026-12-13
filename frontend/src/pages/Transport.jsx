@@ -6,15 +6,16 @@ import {
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { backendRequest } from '../services/apiClient';
+import { useFeedback } from '../context/FeedbackContext';
 
 const EMPTY_ROUTE = { id: '', name: '', code: '', stops: '', distance: '', travelTime: '', fee: '' };
 const EMPTY_BUS   = { id: '', reg: '', capacity: '', routeId: '', driverName: '', status: 'Active' };
 const EMPTY_LIST = [];
 
 const STATUS_COLORS = {
-  Active:      { bg: 'rgba(16,185,129,0.12)', color: '#10b981', border: 'rgba(16,185,129,0.25)' },
-  Maintenance: { bg: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: 'rgba(245,158,11,0.25)' },
-  Inactive:    { bg: 'rgba(239,68,68,0.12)',  color: '#ef4444', border: 'rgba(239,68,68,0.25)'  },
+  Active:      { bg: 'rgba(16,185,129,0.12)', color: 'var(--success)', border: 'rgba(16,185,129,0.25)' },
+  Maintenance: { bg: 'rgba(245,158,11,0.12)', color: 'var(--warning)', border: 'rgba(245,158,11,0.25)' },
+  Inactive:    { bg: 'rgba(239,68,68,0.12)',  color: 'var(--danger)', border: 'rgba(239,68,68,0.25)'  },
 };
 
 function StatusBadge({ status }) {
@@ -43,6 +44,7 @@ export default function Transport({
   currency = '₵', convertAmount = v => v, allClasses = [], syncWithBackend,
   backendUrl, token, userRole = 'ADMIN', maintenanceRecords: propMaintenance = [], setMaintenanceRecords
 }) {
+  const { toast, confirm } = useFeedback();
   const [tab, setTab] = useState('dashboard');
   const [routes, setRoutes] = useState(propRoutes);
   const [buses,  setBuses]  = useState(propBuses);
@@ -162,10 +164,10 @@ export default function Transport({
     const busCount = buses.filter(b => b.routeId === id).length;
     const enrollmentCount = enrollments.filter(e => e.routeId === id).length;
     if (busCount || enrollmentCount) {
-      alert(`This route cannot be deleted because it is used by ${busCount} bus${busCount === 1 ? '' : 'es'} and ${enrollmentCount} enrollment${enrollmentCount === 1 ? '' : 's'}. Reassign or remove those records first.`);
+      toast.error(`This route cannot be deleted because it is used by ${busCount} bus${busCount === 1 ? '' : 'es'} and ${enrollmentCount} enrollment${enrollmentCount === 1 ? '' : 's'}. Reassign or remove those records first.`);
       return;
     }
-    if (!confirm('Delete this route?')) return;
+    if (!await confirm({ title: 'Delete route?', message: 'This route will be removed.', confirmLabel: 'Delete' })) return;
     const saved = await syncWithBackend?.('transportRoutes', null, 'delete', id);
     if (!saved) return setTransportMessage('The route was not deleted.');
     setRoutes(routes.filter(r => r.id !== id));
@@ -198,7 +200,7 @@ export default function Transport({
     setShowBusModal(false);
   };
   const deleteBus = async (id) => {
-    if (!confirm('Remove this bus?')) return;
+    if (!await confirm({ title: 'Remove bus?', message: 'This bus will be removed from the fleet.', confirmLabel: 'Remove' })) return;
     const saved = await syncWithBackend?.('buses', null, 'delete', id);
     if (!saved) return setTransportMessage('The bus was not removed.');
     setBuses(buses.filter(b => b.id !== id));
@@ -219,8 +221,8 @@ export default function Transport({
     persistEnrollment(enrollment, { routeId, updatedAt: new Date().toISOString() });
   };
 
-  const removeEnrollment = (enrollment) => {
-    if (!confirm('Remove this student from transport service?')) return;
+  const removeEnrollment = async (enrollment) => {
+    if (!await confirm({ title: 'Remove student?', message: 'They will stop being billed for transport.', confirmLabel: 'Remove' })) return;
     persistEnrollment(enrollment, { status: 'removed', removedAt: new Date().toISOString() });
   };
 
@@ -258,13 +260,13 @@ export default function Transport({
 
   // ---- Enrollment CRUD ----
   const saveEnrollment = async () => {
-    if (!enrollForm.routeId) return alert('Select a route');
+    if (!enrollForm.routeId) return toast.warning('Select a route.');
 
     let updatedEnrollments = [...enrollments];
 
     // Handle new student creation
     if (enrollForm.mode === 'new') {
-      if (!enrollForm.newName || !enrollForm.newClass) return alert('Fill name and class');
+      if (!enrollForm.newName || !enrollForm.newClass) return toast.warning('Enter a name and class.');
       const newId = Date.now().toString();
       const newSid = `SID-${Math.floor(1000 + Math.random() * 9000)}`;
       const newStudent = {
@@ -292,7 +294,7 @@ export default function Transport({
     } else {
       // Existing mode: bulk enrollment via ticked checkboxes
       const selectedIds = Object.keys(selectedStudentIds).filter(id => selectedStudentIds[id]);
-      if (selectedIds.length === 0) return alert('Select at least one student');
+      if (selectedIds.length === 0) return toast.warning('Select at least one student.');
 
       const now = new Date().toISOString();
       const newEnrollmentsList = selectedIds.map((id, index) => ({
@@ -403,7 +405,8 @@ export default function Transport({
                     <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-muted)' }} />
                     <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-muted)' }} />
                     <Tooltip
-                      contentStyle={{ borderRadius: 12, border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-lg)', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}
+                      itemStyle={{ color: 'var(--text-main)' }}
+                      contentStyle={{ background: 'var(--bg-solid)', color: 'var(--text-main)', borderRadius: 12, border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-lg)', fontFamily: 'inherit', fontWeight: 700, fontSize: 12 }}
                       cursor={{ fill: 'var(--accent-glow)' }}
                     />
                     <Bar dataKey="students" name="Students" radius={[8, 8, 0, 0]}>
@@ -423,7 +426,7 @@ export default function Transport({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="card" style={{ padding: 24 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-                <Shield size={20} style={{ color: '#10b981' }} />
+                <Shield size={20} style={{ color: 'var(--success)' }} />
                 <h3 style={{ fontWeight: 900, fontSize: 14 }}>Fleet Health</h3>
               </div>
               {['Active', 'Maintenance', 'Inactive'].map(s => {
@@ -462,7 +465,7 @@ export default function Transport({
           <div style={{ display: 'flex', gap: 12, marginBottom: 20 }}>
             <div style={{ position: 'relative', flex: 1, maxWidth: 360 }}>
               <Search size={15} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search routes..."
+              <input aria-label="Search routes" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search routes..."
                 style={{ width: '100%', padding: '10px 14px 10px 40px', border: '1.5px solid var(--border-color)', borderRadius: 12, fontFamily: 'inherit', fontSize: 13, fontWeight: 600, background: 'var(--bg-page)', color: 'var(--text-main)' }} />
             </div>
           </div>
@@ -487,7 +490,7 @@ export default function Transport({
                     <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: 'linear-gradient(90deg, var(--accent), #0ea5e9)' }} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
                       <div>
-                        <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: 4 }}>{route.code}</div>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: 4 }}>{route.code}</div>
                         <h4 style={{ fontWeight: 900, fontSize: 16, letterSpacing: '-0.3px' }}>{route.name}</h4>
                       </div>
                       <div style={{ display: 'flex', gap: 6 }}>
@@ -502,7 +505,7 @@ export default function Transport({
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
                       {[['Distance', `${route.distance} km`], ['Travel Time', route.travelTime], ['Students', enrolled], ['Monthly Fee', `${currency}${route.fee}`]].map(([k, v]) => (
                         <div key={k} style={{ padding: '10px 12px', background: 'var(--bg-page)', borderRadius: 10, border: '1px solid var(--border-color)' }}>
-                          <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{k}</div>
+                          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{k}</div>
                           <div style={{ fontWeight: 800, fontSize: 14, marginTop: 2 }}>{v || '—'}</div>
                         </div>
                       ))}
@@ -633,7 +636,7 @@ export default function Transport({
       </div>}
 
       {tab === 'maintenance' && <div className="animate-fade-in" style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, .7fr) minmax(320px, 1.3fr)', gap: 20 }}>
-        <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Schedule Maintenance</h3><div className="form-group"><label>Bus</label><select value={maintenanceForm.busId} onChange={e => setMaintenanceForm(p => ({ ...p, busId: e.target.value }))}><option value="">Select bus</option>{buses.map(bus => <option key={bus.id} value={bus.id}>{bus.reg}</option>)}</select></div><div className="form-group"><label>Work required</label><textarea rows="3" value={maintenanceForm.description} onChange={e => setMaintenanceForm(p => ({ ...p, description: e.target.value }))} /></div><div className="form-group"><label>Due date</label><input type="date" value={maintenanceForm.dueDate} onChange={e => setMaintenanceForm(p => ({ ...p, dueDate: e.target.value }))} /></div><button className="btn btn-primary" onClick={saveMaintenance}><Wrench size={14} /> Schedule</button></div>
+        <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Schedule Maintenance</h3><div className="form-group"><label>Bus</label><select aria-label="Bus" value={maintenanceForm.busId} onChange={e => setMaintenanceForm(p => ({ ...p, busId: e.target.value }))}><option value="">Select bus</option>{buses.map(bus => <option key={bus.id} value={bus.id}>{bus.reg}</option>)}</select></div><div className="form-group"><label>Work required</label><textarea aria-label="Work required" rows="3" value={maintenanceForm.description} onChange={e => setMaintenanceForm(p => ({ ...p, description: e.target.value }))} /></div><div className="form-group"><label>Due date</label><input aria-label="Due date" type="date" value={maintenanceForm.dueDate} onChange={e => setMaintenanceForm(p => ({ ...p, dueDate: e.target.value }))} /></div><button className="btn btn-primary" onClick={saveMaintenance}><Wrench size={14} /> Schedule</button></div>
         <div className="card" style={{ padding: 22 }}><h3 style={{ marginBottom: 16 }}>Maintenance Log</h3>{maintenanceRecords.length ? maintenanceRecords.map(record => { const bus = buses.find(item => item.id === record.busId); return <div key={record.id} className="flex-between" style={{ padding: '12px 0', borderBottom: '1px solid var(--border-color)', gap: 12 }}><div><strong>{bus?.reg || 'Unknown bus'}</strong><p style={{ margin: '3px 0', fontSize: 12 }}>{record.description}</p><small>{record.dueDate || 'No due date'}</small></div><select value={record.status || 'scheduled'} onChange={e => updateMaintenanceStatus(record, e.target.value)}><option value="scheduled">Scheduled</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select></div>; }) : <p style={{ color: 'var(--text-muted)' }}>No maintenance history.</p>}</div>
       </div>}
 
@@ -663,7 +666,7 @@ export default function Transport({
               ))}
               <div className="form-group" style={{ marginBottom: 0, gridColumn: '1 / -1' }}>
                 <label>Pickup Stops (comma-separated)</label>
-                <input type="text" placeholder="Stop 1, Stop 2, Stop 3..."
+                <input aria-label="Pickup Stops (comma-separated)" type="text" placeholder="Stop 1, Stop 2, Stop 3..."
                   value={routeForm.stops} onChange={e => setRouteForm(p => ({ ...p, stops: e.target.value }))} />
               </div>
             </div>
@@ -699,14 +702,14 @@ export default function Transport({
               ))}
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label>Assigned Route</label>
-                <select value={busForm.routeId} onChange={e => setBusForm(p => ({ ...p, routeId: e.target.value }))}>
+                <select aria-label="Assigned Route" value={busForm.routeId} onChange={e => setBusForm(p => ({ ...p, routeId: e.target.value }))}>
                   <option value="">— None —</option>
                   {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                 </select>
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label>Status</label>
-                <select value={busForm.status} onChange={e => setBusForm(p => ({ ...p, status: e.target.value }))}>
+                <select aria-label="Status" value={busForm.status} onChange={e => setBusForm(p => ({ ...p, status: e.target.value }))}>
                   <option>Active</option>
                   <option>Maintenance</option>
                   <option>Inactive</option>
@@ -755,7 +758,7 @@ export default function Transport({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label>Select Class</label>
-                  <select value={selectedClass} onChange={e => {
+                  <select aria-label="Select Class" value={selectedClass} onChange={e => {
                     setSelectedClass(e.target.value);
                     setSelectedStudentIds({});
                     setStudentSearch('');
@@ -770,7 +773,7 @@ export default function Transport({
                 {selectedClass && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <input 
+                      <input aria-label="Search student in class" 
                         type="text" 
                         placeholder="Search student in class..." 
                         value={studentSearch} 
@@ -865,7 +868,7 @@ export default function Transport({
                                 </span>
                                 {isEnrolled && (
                                   <span style={{ 
-                                    fontSize: 9, 
+                                    fontSize: 11, 
                                     fontWeight: 800, 
                                     textTransform: 'uppercase', 
                                     padding: '2px 6px', 
@@ -889,19 +892,19 @@ export default function Transport({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label>Full Name</label>
-                  <input placeholder="e.g. EBENEZER ASHONG" value={enrollForm.newName} onChange={e => setEnrollForm(p => ({ ...p, newName: e.target.value }))} />
+                  <input aria-label="Full Name" placeholder="e.g. EBENEZER ASHONG" value={enrollForm.newName} onChange={e => setEnrollForm(p => ({ ...p, newName: e.target.value }))} />
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label>Class</label>
-                    <select value={enrollForm.newClass} onChange={e => setEnrollForm(p => ({ ...p, newClass: e.target.value }))}>
+                    <select aria-label="Class" value={enrollForm.newClass} onChange={e => setEnrollForm(p => ({ ...p, newClass: e.target.value }))}>
                       <option value="">— Select —</option>
                       {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label>Contact</label>
-                    <input placeholder="Phone No." value={enrollForm.newContact} onChange={e => setEnrollForm(p => ({ ...p, newContact: e.target.value }))} />
+                    <input aria-label="Contact" placeholder="Phone No." value={enrollForm.newContact} onChange={e => setEnrollForm(p => ({ ...p, newContact: e.target.value }))} />
                   </div>
                 </div>
               </div>
@@ -910,14 +913,14 @@ export default function Transport({
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div className="form-group">
                 <label>Assign Route</label>
-                <select value={enrollForm.routeId} onChange={e => setEnrollForm(p => ({ ...p, routeId: e.target.value }))}>
+                <select aria-label="Assign Route" value={enrollForm.routeId} onChange={e => setEnrollForm(p => ({ ...p, routeId: e.target.value }))}>
                   <option value="">— Select —</option>
                   {routes.map(r => <option key={r.id} value={r.id}>{r.name} ({currency}{r.fee})</option>)}
                 </select>
               </div>
               <div className="form-group">
                 <label>Pickup Point</label>
-                <input placeholder="e.g. Junction Bus Stop" value={enrollForm.pickupPoint} onChange={e => setEnrollForm(p => ({ ...p, pickupPoint: e.target.value }))} />
+                <input aria-label="Pickup Point" placeholder="e.g. Junction Bus Stop" value={enrollForm.pickupPoint} onChange={e => setEnrollForm(p => ({ ...p, pickupPoint: e.target.value }))} />
               </div>
             </div>
 

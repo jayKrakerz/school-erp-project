@@ -10,6 +10,8 @@ import {
 } from 'recharts';
 import * as XLSX from 'xlsx';
 import { backendRequest } from '../services/apiClient';
+import { useFeedback } from '../context/FeedbackContext';
+import { escapeFields, escapeHtml } from '../utils/html';
 
 const EMPTY_STAFF = {
   name: '', contact: '', email: '', gender: 'M',
@@ -36,6 +38,7 @@ export default function Staff({
   token,
   userRole = 'ADMIN'
 }) {
+  const { toast, confirm } = useFeedback();
   const toggleStaffAttendance = async (sId, status) => {
     const today = new Date().toISOString().split('T')[0];
     const timeIn = new Date().toTimeString().split(' ')[0].slice(0, 5); // "HH:MM"
@@ -132,9 +135,9 @@ export default function Staff({
     setEditingStaff(s);
     setShowModal(true);
   };
-  const closeStaffModal = () => {
+  const closeStaffModal = async () => {
     const isDirty = JSON.stringify(form) !== JSON.stringify(initialForm);
-    if (isDirty && !window.confirm('Discard your unsaved staff changes?')) return;
+    if (isDirty && !await confirm({ title: 'Discard changes?', message: 'Your changes to this staff record have not been saved.', confirmLabel: 'Discard' })) return;
     setShowModal(false);
   };
 
@@ -144,7 +147,7 @@ export default function Staff({
       ? { ...editingStaff, ...form }
       : { ...form, id: crypto.randomUUID(), staffId: `STF-${Date.now().toString().slice(-4)}` };
     const saved = await syncWithBackend?.('staff', record, editingStaff ? 'update' : 'add', editingStaff?.id || null);
-    if (!saved) return alert('Staff changes were not saved.');
+    if (!saved) return toast.error('Staff changes were not saved.');
     setStaff(previous => editingStaff
       ? previous.map(item => item.id === editingStaff.id ? record : item)
       : [...previous, record]);
@@ -207,9 +210,9 @@ export default function Staff({
         if (!accepted.length) throw new Error('The backend rejected the staff import.');
         setStaff(previous => [...previous, ...accepted]);
         const queued = results.filter(result => result === 'queued').length;
-        alert(`${accepted.length} staff member(s) imported${queued ? `; ${queued} queued for synchronization` : ''}.`);
+        toast.success(`${accepted.length} staff member(s) imported${queued ? `; ${queued} queued for synchronization` : ''}.`);
       } catch (error) {
-        alert(error.message || 'Staff import failed. No records were added.');
+        toast.error(error.message || 'Staff import failed. No records were added.');
       }
     };
     reader.readAsBinaryString(file);
@@ -268,7 +271,7 @@ export default function Staff({
 
   const confirmPaste = async () => {
     const parsed = parsePastedData(pasteText);
-    if (!parsed.length) return alert('No valid data found. Check format.');
+    if (!parsed.length) return toast.warning('No valid data found. Check format.');
     try {
       if (!syncWithBackend || navigator.onLine === false) throw new Error('Staff import requires a live backend connection.');
       const results = await Promise.all(parsed.map(item => syncWithBackend('staff', item, 'add')));
@@ -276,12 +279,12 @@ export default function Staff({
       if (!accepted.length) throw new Error('The backend rejected the staff import.');
       setStaff(previous => [...previous, ...accepted]);
       const queued = results.filter(result => result === 'queued').length;
-      alert(`${accepted.length} staff member(s) imported${queued ? `; ${queued} queued for synchronization` : ''}.`);
+      toast.success(`${accepted.length} staff member(s) imported${queued ? `; ${queued} queued for synchronization` : ''}.`);
       setShowPaste(false);
       setPasteText('');
       setPastePreview([]);
     } catch (error) {
-      alert(error.message || 'Staff import failed. No records were added.');
+      toast.error(error.message || 'Staff import failed. No records were added.');
     }
   };
 
@@ -297,7 +300,7 @@ export default function Staff({
     const content = payrollRef.current;
     const win = window.open('', '_blank');
     if (!win) {
-      alert('The payroll print window was blocked. Allow popups for this site and try again.');
+      toast.error('The payroll print window was blocked. Allow popups for this site and try again.');
       return false;
     }
     win.document.write(`
@@ -330,12 +333,12 @@ export default function Staff({
 
   const printPayslips = (staffArray, layout = 'dual') => {
     if (!staffArray?.length) {
-      alert('Select at least one staff member to print.');
+      toast.warning('Select at least one staff member to print.');
       return false;
     }
     const win = window.open('', '_blank');
     if (!win) {
-      alert('The payslip print window was blocked. Allow popups for this site and try again.');
+      toast.error('The payslip print window was blocked. Allow popups for this site and try again.');
       return false;
     }
     let html = `<html><head><title>Staff Payslips</title>
@@ -399,7 +402,7 @@ export default function Staff({
         }
       </style></head><body>`;
 
-    staffArray.forEach((s, index) => {
+    staffArray.map(escapeFields).forEach((s, index) => {
       const gross = parseFloat(s.grossSalary || s.salary) || 0;
       const allow = parseFloat(s.allowance) || 0;
       const ssSub = gross * (parseFloat(s.employeeSsnitPercent || 5.5) / 100);
@@ -416,7 +419,7 @@ export default function Staff({
             ${settings.logoUrl ? `<img src="${settings.logoUrl}" class="logo" />` : ''}
             <div class="header-text">
               <h1>SCHOOL PAYSLIP</h1>
-              <p style="margin:2px 0; font-size: ${layout === 'full' ? '18px' : '14px'};"><strong>${schoolName.toUpperCase()}</strong></p>
+              <p style="margin:2px 0; font-size: ${layout === 'full' ? '18px' : '14px'};"><strong>${escapeHtml(schoolName.toUpperCase())}</strong></p>
               <small style="font-size: 9px; opacity:0.6;">(${copyType})</small>
             </div>
           </div>
@@ -501,15 +504,16 @@ export default function Staff({
       });
       setPayrollApproval(data.item);
     } catch (error) {
-      alert(error.message || 'Payroll approval could not be updated.');
+      toast.error(error.message || 'Payroll approval could not be updated.');
     }
   };
 
-  const schoolName = schoolInfo?.schoolName || 'TRUE STAR MONTESSORI';
+  const schoolName = schoolInfo?.schoolName || 'School';
   const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
   return (
     <section className="view active staff-page-view">
+      {userRole === 'ACCOUNTANT' && <p className="app-data-notice" role="note">Staff records are only shared with administrators, so this list and the payroll totals are empty for your account. Ask an administrator for the payroll figures.</p>}
       <style>{`
         @media (max-width: 600px) {
           .staff-edit-form .form-group { width: 100% !important; }
@@ -568,7 +572,7 @@ export default function Staff({
                 >
                   <Files size={20} style={{ marginBottom: '5px' }} />
                   <strong style={{ fontSize: '12px' }}>Standard (Dual)</strong>
-                  <p style={{ fontSize: '10px', margin: 0, opacity: 0.6 }}>2 Slips per page</p>
+                  <p style={{ fontSize: '11px', margin: 0, opacity: 0.6 }}>2 Slips per page</p>
                 </div>
                 <div
                   className={`card ${printLayout === 'full' ? 'selected-row' : ''}`}
@@ -577,7 +581,7 @@ export default function Staff({
                 >
                   <FileText size={20} style={{ marginBottom: '5px' }} />
                   <strong style={{ fontSize: '12px' }}>Full Page</strong>
-                  <p style={{ fontSize: '10px', margin: 0, opacity: 0.6 }}>1 Slip per page</p>
+                  <p style={{ fontSize: '11px', margin: 0, opacity: 0.6 }}>1 Slip per page</p>
                 </div>
               </div>
             </div>
@@ -626,14 +630,14 @@ export default function Staff({
       )}
 
       {/* Filters */}
-      <div className="card mb-2 no-print" style={{ padding: '15px' }}>
+      <div className="card mb-2 no-print" style={{ padding: '15px', marginTop: '16px' }}>
         <div className="toolbar-group flex-between" style={{ flexWrap: 'wrap', gap: '15px' }}>
           <div className="premium-search" style={{ flex: '1 1 100%', maxWidth: '350px' }}>
-            <input type="text" placeholder="Search staff by name or class..." value={searchQuery}
+            <input aria-label="Search staff by name or class" type="text" placeholder="Search staff by name or class..." value={searchQuery}
               onChange={e => { setSearchQuery(e.target.value); setPage(1); }} style={{ fontSize: '13px', padding: '10px 12px 10px 38px' }} />
             <Search className="search-icon" size={16} style={{ left: '12px' }} />
           </div>
-          <select className="btn btn-outline" value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }} style={{ width: 'auto' }}>
+          <select aria-label="Filter by role" className="btn btn-outline" value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }} style={{ width: 'auto' }}>
             <option value="all">All Roles</option>
             {roles.map(r => <option key={r} value={r}>{r}</option>)}
           </select>
@@ -647,7 +651,7 @@ export default function Staff({
           <thead>
             <tr>
               <th className="no-print" style={{ width: '30px', padding: '8px 4px' }}>
-                <input type="checkbox" onChange={handleSelectAll} checked={selectedIds.length === filtered.length && filtered.length > 0} />
+                <input type="checkbox" aria-label="Select all staff" onChange={handleSelectAll} checked={selectedIds.length === filtered.length && filtered.length > 0} />
               </th>
               <th style={{ padding: '8px 4px' }}>ID</th>
               <th style={{ padding: '8px 4px' }}>Name</th>
@@ -670,9 +674,9 @@ export default function Staff({
               return (
                 <tr key={s.id} className={isSelected ? 'selected-row' : ''}>
                   <td className="no-print" style={{ padding: '8px 4px' }}>
-                    <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(s.id)} />
+                    <input type="checkbox" aria-label={`Select ${s.name}`} checked={isSelected} onChange={() => toggleSelect(s.id)} />
                   </td>
-                  <td style={{ fontSize: '10px', color: 'var(--text-main)', padding: '8px 4px', whiteSpace: 'nowrap' }}>{s.staffId}</td>
+                  <td style={{ fontSize: '11px', color: 'var(--text-main)', padding: '8px 4px', whiteSpace: 'nowrap' }}>{s.staffId}</td>
                   <td style={{ padding: '8px 4px', whiteSpace: 'nowrap' }}>
                     <a href="#" className="name-link" onClick={e => { e.preventDefault(); setSelectedStaff(s); }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -687,7 +691,7 @@ export default function Staff({
                     </a>
                   </td>
                   <td style={{ padding: '8px 4px', whiteSpace: 'nowrap' }}>
-                    <span style={{ background: 'var(--accent-glow)', color: 'var(--accent)', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 800 }}>
+                    <span style={{ background: 'var(--accent-glow)', color: 'var(--accent)', padding: '2px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: 800 }}>
                       {s.role}
                     </span>
                   </td>
@@ -748,7 +752,7 @@ export default function Staff({
             </div>
             <div className="form-group">
               <label>Paste here (Ctrl+V / Cmd+V)</label>
-              <textarea
+              <textarea aria-label="Paste here (Ctrl+V / Cmd+V)"
                 rows={8}
                 value={pasteText}
                 onChange={e => handlePasteChange(e.target.value)}
@@ -1030,29 +1034,29 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: '100%', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Full Name *</label>
-                  <input type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value.toUpperCase() })} required style={{ padding: '10px' }} />
+                  <input aria-label="Full Name" type="text" value={form.name} onChange={e => setForm({ ...form, name: e.target.value.toUpperCase() })} required style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Staff ID (System)</label>
-                  <input type="text" value={form.id || ''} readOnly style={{ padding: '10px', background: 'var(--bg-card)', opacity: 0.6 }} />
+                  <input aria-label="Staff ID (System)" type="text" value={form.id || ''} readOnly style={{ padding: '10px', background: 'var(--bg-card)', opacity: 0.6 }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Employee Number *</label>
-                  <input type="text" value={form.employeeNumber || ''} onChange={e => setForm({ ...form, employeeNumber: e.target.value.toUpperCase() })} required placeholder="EMP-001" style={{ padding: '10px' }} />
+                  <input aria-label="Employee Number" type="text" value={form.employeeNumber || ''} onChange={e => setForm({ ...form, employeeNumber: e.target.value.toUpperCase() })} required placeholder="EMP-001" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Role *</label>
-                  <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} style={{ padding: '10px' }}>
+                  <select aria-label="Role" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} style={{ padding: '10px' }}>
                     {roles.map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Employment Status</label>
-                  <select value={form.status || 'ACTIVE'} onChange={e => setForm({ ...form, status: e.target.value })} style={{ padding: '10px' }}>
+                  <select aria-label="Employment Status" value={form.status || 'ACTIVE'} onChange={e => setForm({ ...form, status: e.target.value })} style={{ padding: '10px' }}>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="ON LEAVE">ON LEAVE</option>
                     <option value="RESIGNED">RESIGNED</option>
@@ -1062,12 +1066,12 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Employment Date</label>
-                  <input type="date" value={form.employedDate || ''} onChange={e => setForm({ ...form, employedDate: e.target.value })} style={{ padding: '10px' }} />
+                  <input aria-label="Employment Date" type="date" value={form.employedDate || ''} onChange={e => setForm({ ...form, employedDate: e.target.value })} style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Gender</label>
-                  <select value={form.gender} onChange={e => setForm({ ...form, gender: e.target.value })} style={{ padding: '10px' }}>
+                  <select aria-label="Gender" value={form.gender} onChange={e => setForm({ ...form, gender: e.target.value })} style={{ padding: '10px' }}>
                     <option value="M">Male</option>
                     <option value="F">Female</option>
                   </select>
@@ -1075,17 +1079,17 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Position / Designation</label>
-                  <input type="text" value={form.position || ''} onChange={e => setForm({ ...form, position: e.target.value.toUpperCase() })} placeholder="e.g. SENIOR TEACHER" style={{ padding: '10px' }} />
+                  <input aria-label="Position / Designation" type="text" value={form.position || ''} onChange={e => setForm({ ...form, position: e.target.value.toUpperCase() })} placeholder="e.g. SENIOR TEACHER" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: '100%', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Qualification</label>
-                  <input type="text" value={form.qualification || ''} onChange={e => setForm({ ...form, qualification: e.target.value.toUpperCase() })} placeholder="e.g. B.ED MATHEMATICS" style={{ padding: '10px' }} />
+                  <input aria-label="Qualification" type="text" value={form.qualification || ''} onChange={e => setForm({ ...form, qualification: e.target.value.toUpperCase() })} placeholder="e.g. B.ED MATHEMATICS" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: '100%', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Assigned Departments (Comma separated)</label>
-                  <input 
+                  <input aria-label="Assigned Departments (Comma separated)" 
                     type="text" 
                     placeholder="e.g. Preschool, JHS" 
                     value={form.department || ''} 
@@ -1111,7 +1115,7 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: '100%', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Assigned Subjects (Multi-select)</label>
-                  <input 
+                  <input aria-label="Assigned Subjects (Multi-select)" 
                     type="text" 
                     placeholder="e.g. Mathematics, Science" 
                     value={form.subject || ''} 
@@ -1137,45 +1141,45 @@ export default function Staff({
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Contact *</label>
-                  <input type="text" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} required style={{ padding: '10px' }} />
+                  <input aria-label="Contact" type="text" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} required style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Primary Assigned Class</label>
-                  <select value={form.assignedClass} onChange={e => setForm({ ...form, assignedClass: e.target.value })} style={{ padding: '10px' }}>
+                  <select aria-label="Primary Assigned Class" value={form.assignedClass} onChange={e => setForm({ ...form, assignedClass: e.target.value })} style={{ padding: '10px' }}>
                     <option value="">None / Admin</option>
                     {allClasses.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
 
-                <div style={{ width: '100%', fontSize: '10px', fontWeight: 900, color: 'var(--accent)', letterSpacing: '0.1em', marginTop: '8px' }}>FINANCIAL STRUCTURE</div>
+                <div style={{ width: '100%', fontSize: '11px', fontWeight: 900, color: 'var(--accent)', letterSpacing: '0.1em', marginTop: '8px' }}>FINANCIAL STRUCTURE</div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Base Salary</label>
-                  <input type="number" value={form.grossSalary || form.salary} onChange={e => setForm({ ...form, grossSalary: e.target.value })} step="0.01" style={{ padding: '10px' }} />
+                  <input aria-label="Base Salary" type="number" value={form.grossSalary || form.salary} onChange={e => setForm({ ...form, grossSalary: e.target.value })} step="0.01" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Allowances</label>
-                  <input type="number" value={form.allowance} onChange={e => setForm({ ...form, allowance: e.target.value })} step="0.01" style={{ padding: '10px' }} />
+                  <input aria-label="Allowances" type="number" value={form.allowance} onChange={e => setForm({ ...form, allowance: e.target.value })} step="0.01" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Employee SSNIT (%)</label>
-                  <input type="number" value={form.employeeSsnitPercent} onChange={e => setForm({ ...form, employeeSsnitPercent: e.target.value })} step="0.1" style={{ padding: '10px' }} />
+                  <input aria-label="Employee SSNIT (%)" type="number" value={form.employeeSsnitPercent} onChange={e => setForm({ ...form, employeeSsnitPercent: e.target.value })} step="0.1" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: 'calc(50% - 6px)', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Bank Name</label>
-                  <input type="text" value={form.bankName} onChange={e => setForm({ ...form, bankName: e.target.value.toUpperCase() })} placeholder="e.g. GCB" style={{ padding: '10px' }} />
+                  <input aria-label="Bank Name" type="text" value={form.bankName} onChange={e => setForm({ ...form, bankName: e.target.value.toUpperCase() })} placeholder="e.g. GCB" style={{ padding: '10px' }} />
                 </div>
 
                 <div className="form-group" style={{ width: '100%', marginBottom: 0 }}>
                   <label style={{ fontSize: '11px', fontWeight: 700, opacity: 0.7 }}>Account Number</label>
-                  <input type="text" value={form.accountNumber} onChange={e => setForm({ ...form, accountNumber: e.target.value })} placeholder="1234567..." style={{ padding: '10px' }} />
+                  <input aria-label="Account Number" type="text" value={form.accountNumber} onChange={e => setForm({ ...form, accountNumber: e.target.value })} placeholder="1234567..." style={{ padding: '10px' }} />
                 </div>
 
-                <div style={{ width: '100%', fontSize: '10px', fontWeight: 900, color: 'var(--accent)', letterSpacing: '0.1em', marginTop: '8px' }}>DOCUMENT REMINDERS</div>
+                <div style={{ width: '100%', fontSize: '11px', fontWeight: 900, color: 'var(--accent)', letterSpacing: '0.1em', marginTop: '8px' }}>DOCUMENT REMINDERS</div>
                 {(form.documents || []).map((doc, i) => <div key={doc.id || i} style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 150px 32px', gap: 8 }}>
                   <input aria-label="Document name" placeholder="Document name" value={doc.name || ''} onChange={e => setForm(p => ({ ...p, documents: p.documents.map((d, x) => x === i ? { ...d, name: e.target.value } : d) }))} />
                   <input aria-label="Expiry date" type="date" value={doc.expiryDate || ''} onChange={e => setForm(p => ({ ...p, documents: p.documents.map((d, x) => x === i ? { ...d, expiryDate: e.target.value } : d) }))} />

@@ -22,6 +22,10 @@ backend/data.json.corrupt-*
 backend/data.json.tmp-*
 backend/data 2.json
 backend/uploads/
+backend/backups/
+backend/data.json.lock
+backend/server_log.txt
+backend/old_code_log.json
 # Keep an example file if possible
 !backend/data.json.example
 

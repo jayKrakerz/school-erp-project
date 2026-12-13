@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Printer, Calendar, Pencil, Trash2, Utensils, Save, X } from 'lucide-react';
 import { usePagination, useUrlFilters } from '../workflows/finance';
+import { useFeedback } from '../context/FeedbackContext';
 
 const DEFAULT_FEEDING_FEE = 5;
 
@@ -71,7 +72,7 @@ const StudentCreditSelect = ({ students, selectedSids, onToggle, onSelectAll, on
               color: 'var(--accent)',
               padding: '2px 6px',
               borderRadius: '4px',
-              fontSize: '10px',
+              fontSize: '11px',
               fontWeight: 700,
             }}>
               {s?.name || sid}
@@ -163,6 +164,7 @@ const StudentCreditSelect = ({ students, selectedSids, onToggle, onSelectAll, on
 
 // ── Main Feeding component ──────────────────────────────────────────────────
 export default function Feeding({ students = [], classes = [], feedingConfig = {}, onSave, feedingRecords = [], onDelete, onUpdate, currency = 'GH₵', currentUser = 'Admin' }) {
+  const { toast, confirm } = useFeedback();
   const [filters, setFilters] = useUrlFilters({ date: new Date().toISOString().split('T')[0], class: '', page: '1' }, 'feeding_');
   const [newEntry, setNewEntry] = useState({
     date: filters.date,
@@ -180,11 +182,13 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
     return (students || []).filter(s => s.class === newEntry.class);
   }, [students, newEntry.class]);
 
-  const feedingFee    = Number(feedingConfig[newEntry.class]) || DEFAULT_FEEDING_FEE;
+  const feedingFee    = Number(feedingConfig[newEntry.class] ?? DEFAULT_FEEDING_FEE);
   const totalArrears  = newEntry.creditStudentSids.length * feedingFee;
   const presentCount = newEntry.numStudents === '' ? null : Number(newEntry.numStudents);
   const discountCount = newEntry.discount === '' ? null : Number(newEntry.discount);
   const isNonnegativeInteger = value => Number.isInteger(value) && value >= 0;
+  // Don't show errors on a form nobody has started filling in.
+  const entryTouched = Boolean(newEntry.class || newEntry.numStudents !== '');
   const errors = {
     class: newEntry.class ? '' : 'Select a class.',
     numStudents: presentCount === null
@@ -277,7 +281,7 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
     const message = correction
       ? 'Remove this record and load its values for correction? You must save the corrected replacement afterward.'
       : 'Permanently delete this feeding record?';
-    if (!window.confirm(message)) return;
+    if (!await confirm({ title: correction ? 'Correct this record?' : 'Delete record?', message, confirmLabel: correction ? 'Continue' : 'Delete' })) return;
     setActionError('');
     try {
       const result = await onDelete(record.id);
@@ -320,7 +324,8 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
           <div style={{ background: 'var(--bg-card)', padding: '6px 12px', borderRadius: '10px', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '10px' }}>
              <Calendar size={18} style={{ color: 'var(--accent)' }} />
              <input 
-               type="date" 
+               type="date"
+               aria-label="Feeding date"
                value={filters.date}
                onChange={e => { setFilters(previous => ({ ...previous, date: e.target.value, page: '1' })); setNewEntry(previous => ({ ...previous, date: e.target.value })); }}
                style={{ 
@@ -346,7 +351,7 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
         </div>
       </div>
 
-      <div className="card no-print" style={{ padding: '12px 16px', marginBottom: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}><label>History class <select value={filters.class} onChange={e => setFilters(previous => ({ ...previous, class: e.target.value, page: '1' }))}><option value="">All classes</option>{(classes || []).map(item => <option key={item}>{item}</option>)}</select></label><span style={{ marginLeft: 'auto', fontSize: '12px' }}>Expected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.numStudents || 0) * Number(record.feePerStudent || feedingConfig[record.class] || DEFAULT_FEEDING_FEE), 0).toFixed(2)} · Collected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.totalIncome || 0), 0).toFixed(2)}</span></div>
+      <div className="card no-print" style={{ padding: '12px 16px', marginBottom: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}><label>History class <select value={filters.class} onChange={e => setFilters(previous => ({ ...previous, class: e.target.value, page: '1' }))}><option value="">All classes</option>{(classes || []).map(item => <option key={item}>{item}</option>)}</select></label><span style={{ marginLeft: 'auto', fontSize: '12px' }}>Expected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.numStudents || 0) * Number(record.feePerStudent ?? feedingConfig[record.class] ?? DEFAULT_FEEDING_FEE), 0).toFixed(2)} · Collected {currency} {filteredRecords.reduce((sum, record) => sum + Number(record.totalIncome || 0), 0).toFixed(2)}</span></div>
 
       <div className="feeding-table-wrapper table-responsive">
 
@@ -367,23 +372,23 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
               {/* ── NEW ENTRY ROW ── */}
               <tr style={{ background: 'var(--accent-glow)', borderBottom: '2px solid var(--accent)' }}>
                 <td style={{ padding: '10px 14px' }}>
-                   <select value={newEntry.class}
+                   <select aria-label="Class" value={newEntry.class}
                     onChange={e => setNewEntry({ ...newEntry, class: e.target.value, numStudents: '', creditStudentSids: [] })}
-                    aria-invalid={Boolean(errors.class)}
+                    aria-invalid={Boolean(entryTouched && errors.class)}
                     style={{ ...cellInput, width: '150px' }}>
                     <option value="">Select Class</option>
                     {(classes || []).map(c => <option key={c} value={c}>{c}</option>)}
                    </select>
-                   {errors.class && <div role="alert" style={{ color: 'var(--danger)', fontSize: '11px', marginTop: '5px' }}>{errors.class}</div>}
+                   {entryTouched && errors.class && <div role="alert" style={{ color: 'var(--danger)', fontSize: '11px', marginTop: '5px' }}>{errors.class}</div>}
                 </td>
                 <td style={{ padding: '10px 14px' }}>
-                  <input type="number" min="0" step="1" inputMode="numeric" placeholder="0 Students" value={newEntry.numStudents}
+                  <input aria-label="Students present" type="number" min="0" step="1" inputMode="numeric" placeholder="0 Students" value={newEntry.numStudents}
                     onChange={e => setNewEntry({ ...newEntry, numStudents: e.target.value })}
-                    aria-invalid={Boolean(errors.numStudents)} style={{ ...cellInput, width: '110px' }} />
-                  {errors.numStudents && <div role="alert" style={{ color: 'var(--danger)', fontSize: '11px', marginTop: '5px', maxWidth: '170px' }}>{errors.numStudents}</div>}
+                    aria-invalid={Boolean(entryTouched && errors.numStudents)} style={{ ...cellInput, width: '110px' }} />
+                  {entryTouched && errors.numStudents && <div role="alert" style={{ color: 'var(--danger)', fontSize: '11px', marginTop: '5px', maxWidth: '170px' }}>{errors.numStudents}</div>}
                 </td>
                 <td style={{ padding: '10px 14px' }}>
-                  <input type="number" min="0" step="1" inputMode="numeric" placeholder="0 Students" value={newEntry.discount}
+                  <input aria-label="Discount" type="number" min="0" step="1" inputMode="numeric" placeholder="0 Students" value={newEntry.discount}
                     onChange={e => setNewEntry({ ...newEntry, discount: e.target.value })}
                     aria-invalid={Boolean(errors.discount)} style={{ ...cellInput, width: '110px' }} />
                   {errors.discount && <div role="alert" style={{ color: 'var(--danger)', fontSize: '11px', marginTop: '5px' }}>{errors.discount}</div>}
@@ -424,7 +429,7 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
 
               {/* ── HISTORY ── */}
               {pagination.pageItems.map(record => {
-                const expected = Number(record.numStudents || 0) * Number(record.feePerStudent || feedingConfig[record.class] || DEFAULT_FEEDING_FEE);
+                const expected = Number(record.numStudents || 0) * Number(record.feePerStudent ?? feedingConfig[record.class] ?? DEFAULT_FEEDING_FEE);
                 const collected = Number(record.totalIncome || 0);
                 return (
                 <tr key={record.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
@@ -439,7 +444,7 @@ export default function Feeding({ students = [], classes = [], feedingConfig = {
                           <span key={sid} style={{
                             border: '1px solid var(--danger)',
                             color: 'var(--danger)',
-                            fontSize: '10px',
+                            fontSize: '11px',
                             padding: '2px 5px',
                             borderRadius: '4px',
                             fontWeight: 600,

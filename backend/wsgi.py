@@ -15,7 +15,9 @@ BACKEND_DIR = os.environ.get('PA_BACKEND_PATH') or (
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from server import APIHandler  # noqa: E402
+from server import APIHandler, run_startup_migration  # noqa: E402
+
+run_startup_migration()
 
 
 class _BridgeServer:
@@ -23,9 +25,9 @@ class _BridgeServer:
     server_port = 80
 
 
-def _serve(sock):
+def _serve(sock, client_ip):
     try:
-        APIHandler(sock, ('127.0.0.1', 0), _BridgeServer())
+        APIHandler(sock, (client_ip, 0), _BridgeServer())
     finally:
         sock.close()
 
@@ -52,8 +54,9 @@ def application(environ, start_response):
     request_head.extend(f'{name}: {value}' for name, value in headers.items())
     raw_request = ('\r\n'.join(request_head) + '\r\n\r\n').encode('latin-1') + body
 
+    client_ip = environ.get('HTTP_X_REAL_IP') or environ.get('REMOTE_ADDR') or 'unknown'
     client, handler = socket.socketpair()
-    worker = threading.Thread(target=_serve, args=(handler,), daemon=True)
+    worker = threading.Thread(target=_serve, args=(handler, client_ip), daemon=True)
     worker.start()
     try:
         client.sendall(raw_request)

@@ -13,6 +13,11 @@ import copy
 import calendar
 import math
 import contextlib
+import glob
+import gzip
+import io
+import shutil
+import zipfile
 from datetime import date, datetime, timedelta, timezone
 try:
     import fcntl
@@ -62,6 +67,9 @@ def log_event(level, event_type, details=None):
         print(f"!!! ALERT: {event_type} - {details}")
         with open(os.path.join(os.path.dirname(__file__), 'alerts.log'), 'a') as f:
             f.write(log_line)
+
+def email_configured():
+    return all(os.environ.get(key) for key in ('SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD'))
 
 def send_reset_email(to_email, reset_link):
     import smtplib
@@ -127,14 +135,11 @@ DIST_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'frontend', 
 UPLOADS_DIR = os.path.join(os.path.dirname(__file__), 'uploads')
 
 DEFAULT_DATA = {
-    "students": [
-        { "id": "1", "sid": "2026-STU001", "name": "ALICE JOHNSON", "class": "BASIC 6 A", "contact": "123-456-7890", "gender": "F", "prevArrears": 0 },
-        { "id": "2", "sid": "2027-STU002", "name": "BOB SMITH", "class": "BASIC 8", "contact": "098-765-4321", "gender": "M", "prevArrears": 500 }
-    ],
+    "students": [],
     "payments": [],
     "deleted": [],
     "reports": [],
-    "users": [{ "email": "admin@school.com", "password": "password123", "name": "Admin User" }],
+    "users": [],
     "currency": "GH₵",
     "feeConfig": {
       "CRECHE": 680, "NURSERY": 680, "KINDERGARTEN": 680,
@@ -152,15 +157,24 @@ DEFAULT_DATA = {
 }
 
 def sanitize_input(val):
-    """Deeply sanitize input to prevent XSS and other injection attacks."""
+    """Strip script tags. Text is stored as typed and escaped where it is shown
+    (React does this); escaping here corrupted names a little more on each save."""
     if isinstance(val, dict):
         return {k: sanitize_input(v) for k, v in val.items()}
     if isinstance(val, list):
         return [sanitize_input(v) for v in val]
     if isinstance(val, str):
-        # Strip script tags and escape HTML.
-        s = re.sub(r'<script\b[^>]*>([\s\S]*?)<\/script>', '', val, flags=re.IGNORECASE)
-        return html.escape(s)
+        return re.sub(r'<script\b[^>]*>([\s\S]*?)<\/script>', '', val, flags=re.IGNORECASE)
+    return val
+
+def unescape_stored_text(val):
+    """Undo the HTML escaping older versions applied, however many times."""
+    if isinstance(val, dict):
+        return {k: v if k == 'password' else unescape_stored_text(v) for k, v in val.items()}
+    if isinstance(val, list):
+        return [unescape_stored_text(v) for v in val]
+    while isinstance(val, str) and '&' in val and html.unescape(val) != val:
+        val = html.unescape(val)
     return val
 
 import threading
@@ -168,7 +182,7 @@ DATA_LOCK = threading.Lock()
 RATE_LIMIT_LOCK = threading.Lock()
 RATE_LIMIT_BUCKETS = {}
 _DATA_CACHE = None
-_DATA_TIMESTAMP = 0
+_DATA_STAMP = None  # identifies the version of data.json that _DATA_CACHE was read from
 
 @contextlib.contextmanager
 def process_data_lock():
@@ -185,6 +199,9 @@ def process_data_lock():
 def allow_rate_limited_action(key, limit, window_seconds):
     now = time.time()
     with RATE_LIMIT_LOCK:
+        if len(RATE_LIMIT_BUCKETS) > 5000:  # forget callers whose attempts have all expired
+            for old_key in [k for k, stamps in RATE_LIMIT_BUCKETS.items() if not stamps or now - stamps[-1] > 3600]:
+                del RATE_LIMIT_BUCKETS[old_key]
         attempts = [stamp for stamp in RATE_LIMIT_BUCKETS.get(key, []) if now - stamp < window_seconds]
         if len(attempts) >= limit:
             RATE_LIMIT_BUCKETS[key] = attempts
@@ -215,7 +232,7 @@ SCHOOL_CONFIG_KEYS = (
     'departments', 'feedingConfig', 'reportTemplates', 'attendance',
     'branding', 'retentionPolicy', 'syncState',
 )
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 4  # 4: embedded files moved out of data.json into uploads/files
 REQUIRED_ARRAYS = (
     'auditEvents', 'recurringExpenseRules', 'reportVersions',
     'transportMaintenance', 'invitations', 'syncReceipts', 'feedingRecords',
@@ -259,6 +276,71 @@ MAX_REPORT_VERSIONS = int(os.environ.get('MAX_REPORT_VERSIONS', 20))
 MAX_MONEY_AMOUNT = 1_000_000_000
 MAX_RECURRING_OCCURRENCES = 1000
 
+# Files arrive as base64 inside JSON. Keeping them there put a copy of the same
+# logo in every report and every saved version, so each is stored once, named by
+# its content, and referenced by URL. The 256-bit name is not guessable.
+EMBEDDED_FILE_TYPES = {
+    'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif',
+    'application/pdf': 'pdf', 'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+}
+
+def store_embedded_files(value):
+    """Replace base64 data: URLs anywhere in `value` (edited in place) with file URLs."""
+    if isinstance(value, (dict, list)):
+        for key, item in (value.items() if isinstance(value, dict) else enumerate(value)):
+            if isinstance(item, (dict, list)):
+                store_embedded_files(item)
+            elif isinstance(item, str) and len(item) > 1000 and item.startswith('data:'):
+                value[key] = _store_data_url(item)
+    return value
+
+def _store_data_url(data_url):
+    header, _, encoded = data_url.partition(',')
+    mime, _, params = header[5:].partition(';')
+    extension = EMBEDDED_FILE_TYPES.get(mime.lower())
+    if not extension or 'base64' not in params:
+        return data_url
+    try:
+        content = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return data_url
+    name = f'{hashlib.sha256(content).hexdigest()}.{extension}'
+    folder = os.path.join(UPLOADS_DIR, 'files')
+    target = os.path.join(folder, name)
+    if not os.path.exists(target):
+        os.makedirs(folder, exist_ok=True)
+        temporary = f'{target}.tmp-{os.getpid()}-{threading.get_ident()}'
+        with open(temporary, 'wb') as f:
+            f.write(content)
+        os.replace(temporary, target)
+    return f'/uploads/files/{name}'
+
+DAILY_BACKUPS_KEPT = 7
+
+def _keep_daily_backup():
+    """Copy data.json aside once a day, before that day's first change."""
+    if not os.path.exists(DATA_FILE):
+        return
+    folder = os.path.join(os.path.dirname(DATA_FILE), 'backups')
+    target = os.path.join(folder, f"auto-{time.strftime('%Y%m%d')}.json")
+    if os.path.exists(target):
+        return
+    try:
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy2(DATA_FILE, target)
+        for old in sorted(glob.glob(os.path.join(folder, 'auto-*.json')))[:-DAILY_BACKUPS_KEPT]:
+            os.remove(old)
+    except OSError as e:
+        print(f'WARNING: daily backup failed: {e}')  # never block the save itself
+
+def _data_stamp():
+    try:
+        info = os.stat(DATA_FILE)
+        return (info.st_mtime_ns, info.st_size, info.st_ino)
+    except OSError:
+        return None
+
 def _load_data_unlocked():
     """Read and parse data.json. Caller must hold DATA_LOCK."""
     if not os.path.exists(DATA_FILE):
@@ -288,9 +370,11 @@ def _load_data_unlocked():
 
 def _save_data_unlocked(data):
     """Atomically write data.json via temp file + os.replace. Caller must hold DATA_LOCK."""
+    store_embedded_files(data)
+    _keep_daily_backup()
     tmp_path = f"{DATA_FILE}.tmp-{os.getpid()}"
     with open(tmp_path, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
         f.flush()
         try:
             os.fsync(f.fileno())  # Force the temp file's bytes to disk before swap
@@ -313,6 +397,10 @@ def initialize_schema(data):
             hashlib.sha256(str(token).encode('utf-8')).hexdigest(): entry
             for token, entry in data['reset_tokens'].items()
         }
+        changed = True
+    if previous_version < 3:
+        for key, value in list(data.items()):
+            data[key] = unescape_stored_text(value)
         changed = True
     for key in REQUIRED_ARRAYS:
         if key not in data:
@@ -354,27 +442,28 @@ def _build_indexes(data):
                     sid = item.get('schoolId', 'default')
                     _INDEX_BY_SCHOOL[coll].setdefault(sid, []).append(item)
 
-def load_data():
-    """Read and cache data.json with basic indexing for high-traffic fields."""
-    global _DATA_CACHE, _DATA_TIMESTAMP
+def load_data_stamped():
+    """Return (data, stamp). data.json is only parsed again when the file changes."""
+    global _DATA_CACHE, _DATA_STAMP
     with DATA_LOCK:
-        current_time = time.time()
-        # Cache for 1 second to reduce disk IO on concurrent requests
-        if _DATA_CACHE and (current_time - _DATA_TIMESTAMP < 1):
-            return _DATA_CACHE
-        _DATA_CACHE = _load_data_unlocked()
-        _build_indexes(_DATA_CACHE)
-        _DATA_TIMESTAMP = current_time
-        return _DATA_CACHE
+        stamp = _data_stamp()
+        if not _DATA_CACHE or stamp is None or stamp != _DATA_STAMP:
+            _DATA_CACHE = _load_data_unlocked()
+            _build_indexes(_DATA_CACHE)
+            _DATA_STAMP = stamp or _data_stamp()
+        return _DATA_CACHE, _DATA_STAMP
+
+def load_data():
+    return load_data_stamped()[0]
 
 def save_data(data):
-    global _DATA_CACHE, _DATA_TIMESTAMP
+    global _DATA_CACHE, _DATA_STAMP
     with DATA_LOCK:
         with process_data_lock():
             _save_data_unlocked(data)
             _DATA_CACHE = data
             _build_indexes(data)
-            _DATA_TIMESTAMP = time.time()
+            _DATA_STAMP = _data_stamp()
 
 def get_records_by_school(data, collection, school_id):
     """Optimized record retrieval via in-memory index."""
@@ -395,7 +484,7 @@ def mutate_data():
             data['users'].append(...)
     The save happens automatically on clean exit. Raise SkipSave to bail out
     without writing; any other exception also propagates and skips the save."""
-    global _DATA_CACHE, _DATA_TIMESTAMP
+    global _DATA_CACHE, _DATA_STAMP
     with DATA_LOCK:
         with process_data_lock():
             data = _load_data_unlocked()
@@ -406,7 +495,7 @@ def mutate_data():
             _save_data_unlocked(data)
             _DATA_CACHE = data
             _build_indexes(data)
-            _DATA_TIMESTAMP = time.time()
+            _DATA_STAMP = _data_stamp()
 
 def _iso_now():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
@@ -585,7 +674,7 @@ RETIRED_SUPERADMIN_EMAILS = frozenset(
     ).split(',')
     if e.strip()
 )
-SUPERADMIN_DEFAULT_PASSWORD = os.environ.get('SUPERADMIN_DEFAULT_PASSWORD', 'Super@2026!')
+SUPERADMIN_DEFAULT_PASSWORD = os.environ.get('SUPERADMIN_DEFAULT_PASSWORD', '')
 SUPERADMIN_BOOTSTRAP_PASSWORD = os.environ.get('SUPERADMIN_BOOTSTRAP_PASSWORD', '')
 
 def is_superadmin(email):
@@ -642,8 +731,15 @@ def valid_password(password):
     return isinstance(password, str) and len(password) >= 8 and len(password) <= 256
 
 def verify_password(plaintext, user):
+    if not isinstance(plaintext, str):
+        return False
+    # Older versions HTML-escaped passwords before hashing them.
+    return _password_matches(plaintext, user) or (
+        html.escape(plaintext) != plaintext and _password_matches(html.escape(plaintext), user))
+
+def _password_matches(plaintext, user):
     stored = user.get('password') if isinstance(user, dict) else user
-    if not isinstance(stored, str) or plaintext is None:
+    if not isinstance(stored, str):
         return False
     plaintext_bytes = plaintext.encode('utf-8')
     if stored.startswith('scrypt$'):
@@ -713,6 +809,9 @@ def ensure_superadmin(data):
     for email in SUPERADMIN_EMAILS:
         if any(u.get('email', '').lower().strip() == email for u in data.get('users', [])):
             continue
+        if not valid_password(SUPERADMIN_DEFAULT_PASSWORD):
+            print('WARNING: no super-admin account created; set SUPERADMIN_DEFAULT_PASSWORD (8+ characters).')
+            break
         data.setdefault('users', []).append({
             'uuid': str(uuid.uuid4()),
             'name': 'Super Admin',
@@ -1100,6 +1199,39 @@ def build_school_view(data, sid, role, assigned_class, user_email=''):
             resp[key] = []
     return resp
 
+# Parts of the school view that the app's main screen never reads.
+NOT_SYNCED = ('reportVersions', 'staffPerformanceHistory', 'staffPerformance', 'studentReports', 'auditEvents', 'syncReceipts')
+
+def school_changes(view, known_hashes):
+    """Return (hash of every section, sections whose hash differs from the client's)."""
+    hashes = {}
+    changed = {}
+    for key, value in view.items():
+        if key in NOT_SYNCED:
+            continue
+        hashes[key] = hashlib.sha256(json.dumps(value, ensure_ascii=False).encode('utf-8')).hexdigest()[:12]
+        if known_hashes.get(key) != hashes[key]:
+            changed[key] = value
+    return hashes, changed
+
+def build_backup_zip(data, sid, everything):
+    """Zip of one school's data and files, or of the whole system for a super-admin."""
+    if everything:
+        content = data
+    else:
+        content = {key: [r for r in data.get(key, []) if isinstance(r, dict) and r.get('schoolId') == sid] for key in RECORD_COLLECTIONS}
+        content['users'] = [_public_user(u) for u in data.get('users', []) if u.get('schoolId') == sid]
+        content['schools'] = {sid: data.get('schools', {}).get(sid, {})}
+    text = json.dumps(content, ensure_ascii=False)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('data.json', text)
+        for relative in sorted(set(re.findall(r'/uploads/([\w./-]+)', text))):
+            source = _safe_join(UPLOADS_DIR, relative)
+            if source and os.path.isfile(source):
+                archive.write(source, f'uploads/{relative}')
+    return buffer.getvalue()
+
 class APIHandler(BaseHTTPRequestHandler):
     def check_host(self):
         host = (self.headers.get('Host') or '').split(':', 1)[0].lower().strip()
@@ -1117,15 +1249,23 @@ class APIHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
         
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Tenant-ID, X-Request-ID, X-Sync-ID')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Tenant-ID, X-Request-ID, X-Sync-ID, X-Data-Version, X-Data-Hashes')
         if self.path.startswith('/api/') and self.headers.get('Authorization', '').startswith('Bearer '):
             self.send_header('Cache-Control', 'no-store')
+        elif getattr(self, 'cache_control', None):
+            self.send_header('Cache-Control', self.cache_control)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'same-origin')
         self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https:;")
         super().end_headers()
 
     def do_OPTIONS(self):
+        if not self.check_host(): return
+        self.send_response(200)
+        self.end_headers()
+
+    def do_HEAD(self):  # uptime monitors
         if not self.check_host(): return
         self.send_response(200)
         self.end_headers()
@@ -1174,7 +1314,13 @@ class APIHandler(BaseHTTPRequestHandler):
             body['serverTime'] = server_time
             body['_meta'] = {'tenantRevision': tenant_revision, 'serverTime': server_time}
         encoded = json.dumps(body, ensure_ascii=False).encode('utf-8')
+        compress = len(encoded) > 2000 and 'gzip' in (self.headers.get('Accept-Encoding') or '')
+        if compress:
+            encoded = gzip.compress(encoded, 1)
         self.send_response(status)
+        if compress:
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(encoded)))
         self.end_headers()
@@ -1233,6 +1379,23 @@ class APIHandler(BaseHTTPRequestHandler):
         if not self.check_host(): return
         path = urlparse(self.path).path
         query = urllib.parse.parse_qs(urlparse(self.path).query)
+
+        if path == '/api/health':
+            load_data()
+            self.send_json(200, {'ok': True}); return
+
+        if path == '/api/backup':
+            if not self.check_auth(): return
+            data = load_data()
+            if not self.require_roles(data, 'ADMIN'): return
+            archive = build_backup_zip(data, self._authed_school_id(data), is_superadmin(self._authed_email()))
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/zip')
+            self.send_header('Content-Length', str(len(archive)))
+            self.send_header('Content-Disposition', f'attachment; filename="school-backup-{time.strftime("%Y%m%d")}.zip"')
+            self.end_headers()
+            self.wfile.write(archive)
+            return
 
         if path in ('/api/audit', '/api/audit-events'):
             if not self.check_auth(): return
@@ -1326,10 +1489,26 @@ class APIHandler(BaseHTTPRequestHandler):
         # API Route — full dataset, scoped to the caller's school.
         if path == '/api/data':
             if not self.check_auth(): return
-            data = load_data()
+            data, stamp = load_data_stamped()
             sid = self._authed_school_id(data)
             role = self.get_request_role(data)
             assigned_class = self.get_assigned_class(data)
+
+            # The app polls with the version it has: usually nothing changed, and
+            # when something did, only the sections that differ are sent.
+            known_version = self.headers.get('X-Data-Version')
+            if known_version is not None:
+                version = hashlib.sha256(f'{SCHEMA_VERSION}:{stamp}:{self._authed_email()}'.encode('utf-8')).hexdigest()[:16]
+                if known_version == version:
+                    self.send_json(200, {'version': version, 'unchanged': True}); return
+                try:
+                    known_hashes = json.loads(self.headers.get('X-Data-Hashes') or '{}')
+                except ValueError:
+                    known_hashes = {}
+                view = build_school_view(data, sid, role, assigned_class, self._authed_email())
+                hashes, changed = school_changes(view, known_hashes if isinstance(known_hashes, dict) else {})
+                self.send_json(200, {'version': version, 'hashes': hashes, 'changed': changed}); return
+
             resp = build_school_view(data, sid, role, assigned_class, self._authed_email())
 
             self.send_response(200)
@@ -1524,6 +1703,7 @@ class APIHandler(BaseHTTPRequestHandler):
         elif path == '/api/activity-log':
             if not self.check_auth(): return
             data = load_data()
+            if not self.require_roles(data, 'ADMIN'): return
             sid = self._authed_school_id(data)
             log = [a for a in data.get('activity_log', []) if a.get('schoolId') == sid]
             self.send_response(200)
@@ -1557,12 +1737,17 @@ class APIHandler(BaseHTTPRequestHandler):
             }).encode('utf-8'))
             return
 
+        if path == '/api' or path.startswith('/api/'):
+            self.send_json(404, {'error': 'Not found'}); return
+
         # Static Files (Frontend)
         file_path = path.lstrip('/')
 
         if file_path.startswith('uploads/'):
             full_path = _safe_join(UPLOADS_DIR, file_path[len('uploads/'):])
             if full_path and os.path.isfile(full_path):
+                if file_path.startswith('uploads/files/'):
+                    self.cache_control = 'private, max-age=31536000, immutable'  # named by content
                 self.send_response(200)
                 mime_type, _ = mimetypes.guess_type(full_path)
                 self.send_header('Content-Type', mime_type or 'application/octet-stream')
@@ -1582,7 +1767,11 @@ class APIHandler(BaseHTTPRequestHandler):
         # SPA Routing: if the path escapes DIST_DIR or the file doesn't exist,
         # serve index.html.
         if not full_path or not os.path.isfile(full_path):
+            if file_path.startswith('assets/'):
+                self.send_response(404); self.end_headers(); return
             full_path = os.path.join(DIST_DIR, 'index.html')
+        # Built files carry a content hash in their name; everything else must be rechecked.
+        self.cache_control = 'public, max-age=31536000, immutable' if file_path.startswith('assets/') else 'no-cache'
 
         if os.path.isfile(full_path):
             self.send_response(200)
@@ -1606,7 +1795,18 @@ class APIHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"error": "Invalid Content-Length"}).encode('utf-8'))
             return
-        if content_length < 0 or content_length > MAX_REQUEST_BYTES:
+        # Signing in and registering need very little; only signed-in users send files.
+        size_limit = MAX_REQUEST_BYTES if self._authed_payload() or path == '/api/invitations/accept' else 64 * 1024
+        if size_limit < content_length <= MAX_REQUEST_BYTES:
+            # Read it anyway: closing with unread data resets the connection and hides the reply.
+            remaining = content_length
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk: break
+                remaining -= len(chunk)
+            if self.headers.get('Authorization'):  # an expired session, not an oversized form
+                self.send_json(401, {'error': 'Unauthorized'}); return
+        if content_length < 0 or content_length > size_limit:
             self.send_response(413)
             self.send_header('Content-Type', 'application/json')
             self.end_headers()
@@ -2083,13 +2283,34 @@ class APIHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"success": True, **result}).encode('utf-8'))
             return
 
+        if path == '/api/auth/change-password':
+            if not self.check_auth(): return
+            if not self.enforce_rate_limit('change-password', self._authed_email(), 10, 3600): return
+            req = get_json()
+            if not valid_password(req.get('newPassword')):
+                self.send_json(400, {'error': 'The new password must be at least 8 characters.'}); return
+            token = None
+            with mutate_data() as data:
+                user = self._authed_user(data)
+                if not user or not verify_password(req.get('currentPassword'), user):
+                    self.send_json(403, {'error': 'Your current password is not correct.'}); raise SkipSave
+                user['password'] = hash_password(req['newPassword'])
+                user['authVersion'] = int(user.get('authVersion', 0) or 0) + 1  # signs out other devices
+                token = make_token(user['email'], user.get('uuid'), user['authVersion'])
+            if token: self.send_json(200, {'success': True, 'token': token})
+            return
+
         # NEW: Password Reset Token Generation (Public)
         if path == '/api/auth/request-password-reset':
+            if not email_configured():
+                self.send_json(503, {'error': 'Password reset by email is not set up. Ask your school administrator to reset your password.'}); return
             req = get_json()
             email = (req.get('email') or '').lower().strip()
             if not self.enforce_rate_limit('password-reset-request', email, 5, 3600): return
             with mutate_data() as data:
                 user = next((u for u in data.get('users', []) if u.get('email', '').lower().strip() == email), None)
+                data['reset_tokens'] = {k: v for k, v in (data.get('reset_tokens') or {}).items()
+                                        if isinstance(v, dict) and v.get('expires_at', 0) > time.time()}
                 if user:
                     token = secrets.token_hex(32)
                     token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
@@ -2643,6 +2864,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 return
             sid = self._authed_school_id(_data0)
             asset = path.split('-')[-1]
+            if not asset.isalnum():
+                self.send_json(400, {'error': 'Unknown upload type'}); return
             try:
                 boundary = self.headers.get('Content-Type').split('boundary=')[-1].encode()
                 parts = body.split(boundary)
@@ -2678,7 +2901,7 @@ class APIHandler(BaseHTTPRequestHandler):
             sms_data = get_json()
             if not self.enforce_rate_limit('send-sms', self._authed_email(), 30, 3600): return
             phone = sms_data.get('phone')
-            message = html.unescape(str(sms_data.get('message') or ''))  # SMS is plain text; undo get_json's HTML escaping
+            message = sms_data.get('message')
             if not phone or not message:
                 self.send_response(400)
                 self.end_headers()
@@ -2729,6 +2952,7 @@ class APIHandler(BaseHTTPRequestHandler):
         elif path == '/api/send-sms-hubtel':
             if not self.check_auth(): return
             if not self.require_roles(load_data(), 'ADMIN', 'ACCOUNTANT'): return
+            if not self.enforce_rate_limit('send-sms', self._authed_email(), 30, 3600): return
             sms_data = get_json()
             phone = sms_data.get('phone', '')
             message = sms_data.get('message', '')
@@ -2778,6 +3002,7 @@ class APIHandler(BaseHTTPRequestHandler):
         elif path == '/api/send-sms-arkesel':
             if not self.check_auth(): return
             if not self.require_roles(load_data(), 'ADMIN', 'ACCOUNTANT'): return
+            if not self.enforce_rate_limit('send-sms', self._authed_email(), 30, 3600): return
             sms_data = get_json()
             phone_input = (sms_data.get('phone') or '').replace(' ', '').replace('+233', '0')
             if phone_input.startswith('233'): phone_input = '0' + phone_input[3:]

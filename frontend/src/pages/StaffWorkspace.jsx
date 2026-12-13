@@ -8,6 +8,7 @@ import {
   MessageSquare, Flag, Target, Sparkles, Zap, Paperclip, ArrowRight
 } from 'lucide-react';
 import { backendRequest } from '../services/apiClient';
+import { useFeedback } from '../context/FeedbackContext';
 
 // ─────────────────────────────────────────────
 // CONSTANTS & HELPERS
@@ -55,7 +56,7 @@ const withSyncStatus = (items, ids, status) => items.map(item => ids.includes(it
 const SyncBadge = ({ item }) => {
   const status = item.syncStatus || 'local';
   const color = status === 'saved' ? '#10b981' : status === 'failed' ? '#ef4444' : '#f59e0b';
-  return <span title={item.syncUpdatedAt ? `Updated ${new Date(item.syncUpdatedAt).toLocaleString()}` : 'Legacy item with no sync receipt'} style={{ color, fontSize: 10, fontWeight: 800, whiteSpace: 'nowrap' }}>{status === 'saved' ? 'Synced' : status === 'failed' ? 'Sync failed' : status === 'saving' ? 'Syncing' : status === 'queued' ? 'Queued' : 'Local/legacy'}</span>;
+  return <span title={item.syncUpdatedAt ? `Updated ${new Date(item.syncUpdatedAt).toLocaleString()}` : 'Legacy item with no sync receipt'} style={{ color, fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap' }}>{status === 'saved' ? 'Synced' : status === 'failed' ? 'Sync failed' : status === 'saving' ? 'Syncing' : status === 'queued' ? 'Queued' : 'Local/legacy'}</span>;
 };
 
 const STATUS_COLORS = {
@@ -161,7 +162,7 @@ export default function StaffWorkspace({
   const [performanceRecords, setPerformanceRecords] = useState([]);
 
   useEffect(() => {
-    if (!backendUrl || !token) return;
+    if (!backendUrl || !token || !['ADMIN', 'HEAD TEACHER', 'TEACHER'].includes((user?.role || '').toUpperCase())) return;
     backendRequest(backendUrl, token, '/staff-performance')
       .then(items => setPerformanceRecords(Array.isArray(items) ? items : []))
       .catch(error => console.warn('Staff performance could not be loaded', error));
@@ -217,7 +218,7 @@ export default function StaffWorkspace({
             <p style={{ margin: 0, fontSize: 12, opacity: 0.6 }}>{role} · {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
           </div>
           {unreadCount > 0 && (
-            <button onClick={() => setActiveTab('notifications')} style={{ marginLeft: 'auto', background: '#ef4444', border: 'none', borderRadius: 20, padding: '6px 14px', color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button onClick={() => setActiveTab('notifications')} style={{ marginLeft: 'auto', background: 'var(--danger-fill)', border: 'none', borderRadius: 20, padding: '6px 14px', color: '#fff', fontWeight: 800, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Bell size={14} /> {unreadCount}
             </button>
           )}
@@ -253,7 +254,7 @@ export default function StaffWorkspace({
             staffQuestions={staffQuestions} staffAwards={staffAwards}
             staffDisciplinary={staffDisciplinary} notifications={notifications}
             students={students} reports={reports} attendance={attendance}
-            setActiveTab={setActiveTab} isAdmin={isAdmin} staff={staff}
+            setActiveTab={setActiveTab} isAdmin={isAdmin} staff={staff} performanceRecords={performanceRecords}
           />
         )}
 
@@ -345,7 +346,7 @@ export default function StaffWorkspace({
 // TAB: DASHBOARD
 // ─────────────────────────────────────────────
 
-function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonNotes, staffQuestions, staffAwards, staffDisciplinary, notifications, students, reports, attendance, setActiveTab, isAdmin, staff }) {
+function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonNotes, staffQuestions, staffAwards, staffDisciplinary, notifications, students, reports, attendance, setActiveTab, isAdmin, staff, performanceRecords = [] }) {
   const teaching = isTeacher(role);
   const today = todayStr();
 
@@ -362,12 +363,12 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
   const myDisc = staffDisciplinary.filter(d => d.staffId === staffId);
   const unread = notifications.filter(n => !n.read).length;
 
-  // Quick perf score estimate
-  const score = Math.min(100, Math.round(
-    (attRate * 0.25) + (myNotes.length > 0 ? 75 : 50) * 0.25 + 70 * 0.5
-  ));
+  // Only show a score the server has calculated; never invent one.
+  const savedScore = performanceRecords.find(item => item.staffId === staffId)?.finalScore;
+  const rated = savedScore !== undefined;
+  const score = Math.round(savedScore ?? 0);
 
-  const scoreColor = score >= 90 ? '#10b981' : score >= 80 ? '#8b5cf6' : score >= 70 ? '#f59e0b' : '#ef4444';
+  const scoreColor = !rated ? 'var(--text-muted)' : score >= 90 ? '#10b981' : score >= 80 ? '#8b5cf6' : score >= 70 ? '#f59e0b' : '#ef4444';
   const scoreLabel = score >= 90 ? 'Excellent' : score >= 80 ? 'Very Good' : score >= 70 ? 'Good' : 'Needs Improvement';
 
   return (
@@ -384,7 +385,7 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
               <p style={{ margin: 0, fontSize: 12, opacity: 0.85 }}>You have not marked your attendance for today.</p>
             </div>
           </div>
-          <button onClick={() => setActiveTab('attendance')} style={{ background: '#fff', color: '#ef4444', border: 'none', borderRadius: 10, padding: '8px 18px', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}>
+          <button onClick={() => setActiveTab('attendance')} style={{ background: '#fff', color: '#b91c1c', border: 'none', borderRadius: 10, padding: '8px 18px', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}>
             Mark Now
           </button>
         </div>
@@ -414,7 +415,7 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 20, marginBottom: 28 }}>
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>Estimated Overall Performance</h3>
+            <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>Overall Performance</h3>
             <Sparkles size={18} style={{ color: 'var(--accent)' }} />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
@@ -428,13 +429,13 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
                 />
               </svg>
               <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-                <span style={{ fontWeight: 900, fontSize: 18, color: scoreColor }}>{score}</span>
-                <span style={{ fontSize: 9, opacity: 0.5, fontWeight: 700 }}>/ 100</span>
+                <span style={{ fontWeight: 900, fontSize: 18, color: scoreColor }}>{rated ? score : '–'}</span>
+                {rated && <span style={{ fontSize: 11, opacity: 0.7, fontWeight: 700 }}>/ 100</span>}
               </div>
             </div>
             <div>
-              <Badge status={score >= 70 ? 'approved' : 'rejected'} label={scoreLabel} />
-              <p style={{ margin: '8px 0 0', fontSize: 12, opacity: 0.6 }}>Estimate using attendance and submissions plus placeholder evaluation values.</p>
+              {rated ? <Badge status={score >= 70 ? 'approved' : 'rejected'} label={scoreLabel} /> : <strong>Not rated yet</strong>}
+              {!rated && <p style={{ margin: '8px 0 0', fontSize: 12 }}>A score appears here once attendance or work has been recorded and reviewed.</p>}
             </div>
           </div>
         </Card>
@@ -443,13 +444,13 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
         <Card>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
             <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>Recent Awards</h3>
-            <Award size={18} style={{ color: '#f59e0b' }} />
+            <Award size={18} style={{ color: 'var(--warning)' }} />
           </div>
           {myAwards.length === 0 ? (
             <p style={{ fontSize: 13, opacity: 0.5, textAlign: 'center', padding: '20px 0', margin: 0 }}>No awards yet. Keep up the great work!</p>
           ) : myAwards.slice(-3).reverse().map(a => (
             <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--border-color)' }}>
-              <Star size={16} style={{ color: '#f59e0b', flexShrink: 0 }} />
+              <Star size={16} style={{ color: 'var(--warning)', flexShrink: 0 }} />
               <div>
                 <p style={{ margin: 0, fontWeight: 800, fontSize: 13 }}>{a.title}</p>
                 <p style={{ margin: 0, fontSize: 11, opacity: 0.6 }}>{a.date}</p>
@@ -462,8 +463,8 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
         {myDisc.length > 0 && (
           <Card style={{ borderColor: '#ef444433' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16, color: '#ef4444' }}>Improvement Plans</h3>
-              <Flag size={18} style={{ color: '#ef4444' }} />
+              <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16, color: 'var(--danger)' }}>Improvement Plans</h3>
+              <Flag size={18} style={{ color: 'var(--danger)' }} />
             </div>
             {myDisc.slice(-2).map(d => (
               <div key={d.id} style={{ padding: '10px', background: '#ef444411', borderRadius: 10, marginBottom: 8 }}>
@@ -480,15 +481,15 @@ function DashboardTab({ user, staffId, staffName, role, staffAttendance, lessonN
           <h3 style={{ margin: '0 0 16px', fontWeight: 800, fontSize: 16 }}>Quick Actions</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {[
-              { id: 'attendance', icon: CalendarDays, label: 'Mark Attendance', color: '#10b981' },
+              { id: 'attendance', icon: CalendarDays, label: 'Mark Attendance', color: 'var(--success)' },
               ...(isTeacher(role) ? [
-                { id: 'lessons', icon: BookOpen, label: 'Upload Lesson Notes', color: '#8b5cf6' },
+                { id: 'lessons', icon: BookOpen, label: 'Upload Lesson Notes', color: 'var(--accent)' },
                 { id: 'exams', icon: ClipboardCheck, label: 'Submit Exam Questions', color: '#6366f1' },
-                { id: 'submissions', icon: FileText, label: 'View My Submissions', color: '#f59e0b' },
-              ] : [{ id: 'tasks', icon: CheckSquare, label: 'View My Tasks', color: '#0ea5e9' }]),
+                { id: 'submissions', icon: FileText, label: 'View My Submissions', color: 'var(--warning)' },
+              ] : [{ id: 'tasks', icon: CheckSquare, label: 'View My Tasks', color: 'var(--info)' }]),
               { id: 'performance', icon: TrendingUp, label: 'View My Performance', color: '#ec4899' },
             ].map(({ id, icon: Icon, label, color }) => (
-              <button key={id} onClick={() => setActiveTab(id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: color + '11', border: `1px solid ${color}33`, borderRadius: 10, cursor: 'pointer', fontWeight: 700, fontSize: 13, color: 'var(--text-main)', textAlign: 'left', transition: 'all 0.2s' }}>
+              <button key={id} onClick={() => setActiveTab(id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: `color-mix(in srgb, ${color} 8%, transparent)`, border: `1px solid color-mix(in srgb, ${color} 22%, transparent)`, borderRadius: 10, cursor: 'pointer', fontWeight: 700, fontSize: 13, color: 'var(--text-main)', textAlign: 'left', transition: 'all 0.2s' }}>
                 <Icon size={16} style={{ color }} /> {label}
               </button>
             ))}
@@ -591,7 +592,7 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
           {todayRecord ? (
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-                <CheckCircle size={28} style={{ color: '#10b981' }} />
+                <CheckCircle size={28} style={{ color: 'var(--success)' }} />
                 <div>
                   <p style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>Attendance Marked</p>
                   <p style={{ margin: 0, fontSize: 13, opacity: 0.7 }}>Status: <Badge status={todayRecord.status} /> · In: {todayRecord.timeIn} {todayRecord.timeOut ? `· Out: ${todayRecord.timeOut}` : ''}</p>
@@ -606,7 +607,7 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
           ) : (
             <div>
               <label style={{ display: 'block', marginBottom: 8, fontWeight: 700, fontSize: 13 }}>Attendance Status</label>
-              <select value={status} onChange={e => setStatus(e.target.value)} style={{ width: '100%', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontWeight: 700, marginBottom: 16 }}>
+              <select aria-label="Attendance Status" value={status} onChange={e => setStatus(e.target.value)} style={{ width: '100%', padding: '10px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontWeight: 700, marginBottom: 16 }}>
                 <option value="present">Present</option>
                 <option value="late">Late</option>
                 <option value="absent">Absent</option>
@@ -614,12 +615,12 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
               </select>
 
               {gpsCoords && (
-                <div style={{ padding: '10px 14px', background: '#10b98122', borderRadius: 10, marginBottom: 12, fontSize: 12, fontWeight: 700, color: '#10b981' }}>
+                <div style={{ padding: '10px 14px', background: '#10b98122', borderRadius: 10, marginBottom: 12, fontSize: 12, fontWeight: 700, color: 'var(--success)' }}>
                   <MapPin size={12} style={{ marginRight: 6, verticalAlign: 'middle' }} />
                   GPS: {gpsCoords.lat?.toFixed(5)}, {gpsCoords.lng?.toFixed(5)} (±{Math.round(gpsCoords.acc)}m)
                 </div>
               )}
-              {gpsError && <p style={{ color: '#ef4444', fontSize: 12, marginBottom: 10 }}>{gpsError}</p>}
+              {gpsError && <p style={{ color: 'var(--danger)', fontSize: 12, marginBottom: 10 }}>{gpsError}</p>}
 
               <button onClick={handleClockIn} disabled={submitting} style={{ width: '100%', padding: '13px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#8b5cf6,#6366f1)', color: '#fff', fontWeight: 800, fontSize: 14, cursor: 'pointer' }}>
                 {submitting ? <Loader size={16} style={{ animation: 'spin 1s linear infinite', marginRight: 8, verticalAlign: 'middle' }} /> : <CheckCircle size={16} style={{ marginRight: 8, verticalAlign: 'middle' }} />}
@@ -654,14 +655,14 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
                       />
                     </svg>
                     <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-                      <span style={{ fontWeight: 900, fontSize: 20, color: '#10b981' }}>{rate}%</span>
-                      <span style={{ fontSize: 9, opacity: 0.5 }}>rate</span>
+                      <span style={{ fontWeight: 900, fontSize: 20, color: 'var(--success)' }}>{rate}%</span>
+                      <span style={{ fontSize: 11, opacity: 0.5 }}>rate</span>
                     </div>
                   </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  {[{ label: 'Present', val: p, color: '#10b981' }, { label: 'Late', val: l, color: '#f59e0b' }, { label: 'Absent', val: a, color: '#ef4444' }, { label: 'Excused', val: e, color: '#8b5cf6' }].map(x => (
-                    <div key={x.label} style={{ padding: '8px 12px', borderRadius: 10, background: x.color + '11', border: `1px solid ${x.color}33`, textAlign: 'center' }}>
+                  {[{ label: 'Present', val: p, color: 'var(--success)' }, { label: 'Late', val: l, color: 'var(--warning)' }, { label: 'Absent', val: a, color: 'var(--danger)' }, { label: 'Excused', val: e, color: 'var(--accent)' }].map(x => (
+                    <div key={x.label} style={{ padding: '8px 12px', borderRadius: 10, background: `color-mix(in srgb, ${x.color} 8%, transparent)`, border: `1px solid color-mix(in srgb, ${x.color} 22%, transparent)`, textAlign: 'center' }}>
                       <p style={{ margin: 0, fontWeight: 900, fontSize: 18, color: x.color }}>{x.val}</p>
                       <p style={{ margin: 0, fontSize: 11, opacity: 0.7 }}>{x.label}</p>
                     </div>
@@ -678,7 +679,7 @@ function AttendanceTab({ user, staffId, staffName, role, staffAttendance, setSta
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
           <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>{isAdmin ? 'All Staff Attendance Log' : 'My Attendance History'}</h3>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            {isAdmin && <input placeholder="Search staff..." value={adminFilter} onChange={e => setAdminFilter(e.target.value)} style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />}
+            {isAdmin && <input aria-label="Search staff" placeholder="Search staff..." value={adminFilter} onChange={e => setAdminFilter(e.target.value)} style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />}
             <select value={filter} onChange={e => setFilter(e.target.value)} style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
               <option value="all">All Statuses</option>
               <option value="present">Present</option>
@@ -817,24 +818,24 @@ function LessonNotesTab({ user, staffId, staffName, lessonNotes, setLessonNotes,
             ))}
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Term</label>
-              <select value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
+              <select aria-label="Term" value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
                 <option>Term 1</option><option>Term 2</option><option>Term 3</option>
               </select>
             </div>
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Week *</label>
-              <input type="number" min="1" max="20" value={form.week} onChange={e => setForm(p => ({ ...p, week: e.target.value }))}
+              <input aria-label="Week" type="number" min="1" max="20" value={form.week} onChange={e => setForm(p => ({ ...p, week: e.target.value }))}
                 placeholder="e.g. 5" style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, boxSizing: 'border-box' }} />
             </div>
           </div>
           <div style={{ marginTop: 12 }}>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Notes / Description</label>
-            <textarea value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={3}
+            <textarea aria-label="Notes / Description" value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={3}
               placeholder="Brief description of lesson content..." style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }} />
           </div>
           <div style={{ marginTop: 12 }}>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 8 }}>Attach File (PDF / DOCX)</label>
-            <div onClick={() => fileRef.current?.click()} style={{ border: '2px dashed var(--border-color)', borderRadius: 12, padding: '20px', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s' }}>
+            <div role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }} onClick={() => fileRef.current?.click()} style={{ border: '2px dashed var(--border-color)', borderRadius: 12, padding: '20px', textAlign: 'center', cursor: 'pointer', transition: 'all 0.2s' }}>
               <Upload size={22} style={{ color: 'var(--accent)', marginBottom: 6 }} />
               <p style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>{fileData ? fileData.name : 'Click to browse or drag file here'}</p>
               <p style={{ margin: '4px 0 0', fontSize: 11, opacity: 0.5 }}>PDF, DOCX accepted</p>
@@ -968,19 +969,19 @@ function ExamQuestionsTab({ user, staffId, staffName, staffQuestions, setStaffQu
             ))}
             <div>
               <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Term</label>
-              <select value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
+              <select aria-label="Term" value={form.term} onChange={e => setForm(p => ({ ...p, term: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }}>
                 <option>Term 1</option><option>Term 2</option><option>Term 3</option>
               </select>
             </div>
           </div>
           <div style={{ marginTop: 12 }}>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Additional Notes</label>
-            <textarea value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={2}
+            <textarea aria-label="Additional Notes" value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={2}
               placeholder="Any special instructions..." style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', boxSizing: 'border-box' }} />
           </div>
           <div style={{ marginTop: 12 }}>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 8 }}>Attach Questions File (PDF / DOCX)</label>
-            <div onClick={() => fileRef.current?.click()} style={{ border: '2px dashed var(--border-color)', borderRadius: 12, padding: '18px', textAlign: 'center', cursor: 'pointer' }}>
+            <div role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }} onClick={() => fileRef.current?.click()} style={{ border: '2px dashed var(--border-color)', borderRadius: 12, padding: '18px', textAlign: 'center', cursor: 'pointer' }}>
               <Upload size={20} style={{ color: 'var(--accent)', marginBottom: 6 }} />
               <p style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>{fileData ? fileData.name : 'Attach exam questions file'}</p>
             </div>
@@ -1295,10 +1296,10 @@ function TasksTab({ user, staffId, staffTasks, setStaffTasks, syncWithBackend, i
           {t.fileName && (
             <p style={{ margin: '6px 0 0', fontSize: 11, fontWeight: 700, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
               <Paperclip size={12} /> {t.fileName}
-              {t.fileData && <a href={t.fileData} download={t.fileName} style={{ fontSize: 10, color: 'var(--accent)', marginLeft: 4, textDecoration: 'underline' }}>(Download)</a>}
-              {['pending', 'submitted'].includes(t.approvalStatus) && <span style={{ background: '#f59e0b22', color: '#f59e0b', padding: '1px 7px', borderRadius: 4, fontWeight: 800, fontSize: 10 }}>Pending Review</span>}
-              {t.approvalStatus === 'approved' && <span style={{ background: '#10b98122', color: '#10b981', padding: '1px 7px', borderRadius: 4, fontWeight: 800, fontSize: 10 }}>Approved</span>}
-              {t.approvalStatus === 'rejected' && <span style={{ background: '#ef444422', color: '#ef4444', padding: '1px 7px', borderRadius: 4, fontWeight: 800, fontSize: 10 }}>Rejected</span>}
+              {t.fileData && <a href={t.fileData} download={t.fileName} style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4, textDecoration: 'underline' }}>(Download)</a>}
+              {['pending', 'submitted'].includes(t.approvalStatus) && <span style={{ background: '#f59e0b22', color: 'var(--warning)', padding: '1px 7px', borderRadius: 4, fontWeight: 800, fontSize: 11 }}>Pending Review</span>}
+              {t.approvalStatus === 'approved' && <span style={{ background: '#10b98122', color: 'var(--success)', padding: '1px 7px', borderRadius: 4, fontWeight: 800, fontSize: 11 }}>Approved</span>}
+              {t.approvalStatus === 'rejected' && <span style={{ background: '#ef444422', color: 'var(--danger)', padding: '1px 7px', borderRadius: 4, fontWeight: 800, fontSize: 11 }}>Rejected</span>}
             </p>
           )}
 
@@ -1339,8 +1340,8 @@ function TasksTab({ user, staffId, staffTasks, setStaffTasks, syncWithBackend, i
           <h3 style={{ margin: '0 0 16px', fontWeight: 800, fontSize: 16 }}>
             {isAdmin ? 'Assign New Task' : 'Submit Task / Document'}
           </h3>
-          <input placeholder="Task title *" value={newTask.title} onChange={e => setNewTask(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
-          <textarea placeholder="Description (optional)..." value={newTask.description} onChange={e => setNewTask(p => ({ ...p, description: e.target.value }))} rows={2} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, resize: 'vertical', boxSizing: 'border-box' }} />
+          <input aria-label="Task title *" placeholder="Task title *" value={newTask.title} onChange={e => setNewTask(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
+          <textarea aria-label="Description (optional)" placeholder="Description (optional)..." value={newTask.description} onChange={e => setNewTask(p => ({ ...p, description: e.target.value }))} rows={2} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, resize: 'vertical', boxSizing: 'border-box' }} />
           {isAdmin && staff.length > 0 && (
             <select value={newTask.assignTo} onChange={e => setNewTask(p => ({ ...p, assignTo: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
               <option value="">-- Select Staff Member --</option>
@@ -1351,18 +1352,18 @@ function TasksTab({ user, staffId, staffTasks, setStaffTasks, syncWithBackend, i
 
           <div style={{ marginBottom: 12 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 12, marginBottom: 6, opacity: 0.7 }}><Paperclip size={13} /> Attach Document (Optional)</label>
-            <div onClick={() => taskFileRef.current?.click()} style={{ border: `2px dashed ${fileData ? 'var(--accent)' : 'var(--border-color)'}`, borderRadius: 12, padding: '14px', textAlign: 'center', cursor: 'pointer', background: fileData ? 'rgba(99,102,241,0.08)' : 'var(--bg-page)', transition: 'all 0.2s' }}>
+            <div role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); taskFileRef.current?.click(); } }} onClick={() => taskFileRef.current?.click()} style={{ border: `2px dashed ${fileData ? 'var(--accent)' : 'var(--border-color)'}`, borderRadius: 12, padding: '14px', textAlign: 'center', cursor: 'pointer', background: fileData ? 'rgba(99,102,241,0.08)' : 'var(--bg-page)', transition: 'all 0.2s' }}>
               <Upload size={18} style={{ color: 'var(--accent)', marginBottom: 4 }} />
               <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: fileData ? 'var(--accent)' : 'var(--text-muted)' }}>{fileData ? fileData.name : 'Choose file (PDF / DOCX / Image)'}</p>
             </div>
             <input ref={taskFileRef} type="file" accept=".pdf,.docx,image/*" onChange={handleTaskFile} style={{ display: 'none' }} />
-            {fileData && <button onClick={() => setFileData(null)} style={{ marginTop: 4, fontSize: 11, background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontWeight: 700 }}><X size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />Remove file</button>}
+            {fileData && <button onClick={() => setFileData(null)} style={{ marginTop: 4, fontSize: 11, background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontWeight: 700 }}><X size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />Remove file</button>}
           </div>
 
           <button onClick={handleAdd} disabled={!newTask.title.trim() || (isAdmin && !newTask.assignTo)} style={{ width: '100%', padding: '11px', borderRadius: 12, border: 'none', background: (!newTask.title.trim() || (isAdmin && !newTask.assignTo)) ? '#6b7280' : 'linear-gradient(135deg,#8b5cf6,#6366f1)', color: '#fff', fontWeight: 800, cursor: (!newTask.title.trim() || (isAdmin && !newTask.assignTo)) ? 'not-allowed' : 'pointer' }}>
             {isAdmin ? 'Assign Task' : 'Submit Task'}
           </button>
-          {msg && <p style={{ color: '#10b981', fontWeight: 700, marginTop: 10, fontSize: 13 }}>{msg}</p>}
+          {msg && <p style={{ color: 'var(--success)', fontWeight: 700, marginTop: 10, fontSize: 13 }}>{msg}</p>}
         </Card>
 
         {/* Task list */}
@@ -1370,7 +1371,7 @@ function TasksTab({ user, staffId, staffTasks, setStaffTasks, syncWithBackend, i
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
             <h3 style={{ margin: 0, fontWeight: 800, fontSize: 16 }}>{isAdmin ? `All Tasks (${myTasks.length})` : `My Tasks (${myTasks.length})`}</h3>
             {isAdmin && pendingDocTasks.length > 0 && (
-              <span style={{ background: '#f59e0b22', color: '#f59e0b', padding: '4px 10px', borderRadius: 8, fontSize: 11, fontWeight: 800 }}><AlertCircle size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />{pendingDocTasks.length} doc(s) pending review</span>
+              <span style={{ background: '#f59e0b22', color: 'var(--warning)', padding: '4px 10px', borderRadius: 8, fontSize: 11, fontWeight: 800 }}><AlertCircle size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />{pendingDocTasks.length} doc(s) pending review</span>
             )}
             {isAdmin && (
               <div style={{ display: 'flex', gap: 6 }}>
@@ -1424,17 +1425,17 @@ function PerformanceTab({ staffId, staffName, role, staffAttendance, lessonNotes
   const overall = backendPerformance?.finalScore ?? Math.max(0, Math.min(100, Math.round(overallRaw - disc.length * 5)));
   const usesEstimates = !backendPerformance;
 
-  const scoreColor = overall >= 90 ? '#10b981' : overall >= 80 ? '#8b5cf6' : overall >= 70 ? '#f59e0b' : '#ef4444';
+  const scoreColor = usesEstimates ? '#64748b' : overall >= 90 ? '#10b981' : overall >= 80 ? '#8b5cf6' : overall >= 70 ? '#f59e0b' : '#ef4444';
   const scoreLabel = overall >= 90 ? 'Excellent' : overall >= 80 ? 'Very Good' : overall >= 70 ? 'Good' : overall >= 60 ? 'Needs Improvement' : 'Poor Performance';
 
   const metrics = isTeaching ? [
-    { label: 'Attendance Rate', score: attRate, color: '#10b981', icon: CalendarDays, source: myAtt.length ? 'Measured' : 'No data' },
+    { label: 'Attendance Rate', score: attRate, color: 'var(--success)', icon: CalendarDays, source: myAtt.length ? 'Measured' : 'No data' },
     { label: 'Punctuality', score: punctRate, color: '#6366f1', icon: Clock, source: myAtt.length ? 'Measured' : 'No data' },
-    { label: 'Lesson Notes', score: noteScore, total: myNotes.length, color: '#8b5cf6', icon: BookOpen, source: myNotes.length ? 'Measured' : 'No data' },
-    { label: 'Exam Submissions', score: qScore, total: myQ.length, color: '#f59e0b', icon: ClipboardCheck, source: myQ.length ? 'Measured' : 'No data' },
+    { label: 'Lesson Notes', score: noteScore, total: myNotes.length, color: 'var(--accent)', icon: BookOpen, source: myNotes.length ? 'Measured' : 'No data' },
+    { label: 'Exam Submissions', score: qScore, total: myQ.length, color: 'var(--warning)', icon: ClipboardCheck, source: myQ.length ? 'Measured' : 'No data' },
   ] : [
-    { label: 'Attendance Rate', score: attRate, color: '#10b981', icon: CalendarDays, source: myAtt.length ? 'Measured' : 'No data' },
-    { label: 'Task Completion', score: taskScore, total: myTasks.length, color: '#8b5cf6', icon: CheckSquare, source: myTasks.length ? 'Measured' : 'No data' },
+    { label: 'Attendance Rate', score: attRate, color: 'var(--success)', icon: CalendarDays, source: myAtt.length ? 'Measured' : 'No data' },
+    { label: 'Task Completion', score: taskScore, total: myTasks.length, color: 'var(--accent)', icon: CheckSquare, source: myTasks.length ? 'Measured' : 'No data' },
   ];
 
   return (
@@ -1449,21 +1450,21 @@ function PerformanceTab({ staffId, staffName, role, staffAttendance, lessonNotes
               <circle cx="70" cy="70" r="56" fill="none" stroke="var(--border-color)" strokeWidth="12" />
               <circle cx="70" cy="70" r="56" fill="none" stroke={scoreColor} strokeWidth="12"
                 strokeDasharray={`${2 * Math.PI * 56}`}
-                strokeDashoffset={`${2 * Math.PI * 56 * (1 - overall / 100)}`}
+                strokeDashoffset={`${2 * Math.PI * 56 * (1 - (usesEstimates ? 0 : overall) / 100)}`}
                 strokeLinecap="round" transform="rotate(-90 70 70)"
               />
             </svg>
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-              <span style={{ fontWeight: 900, fontSize: 34, color: scoreColor }}>{overall}</span>
-              <span style={{ fontSize: 11, opacity: 0.5, fontWeight: 700 }}>/ 100</span>
+              <span style={{ fontWeight: 900, fontSize: 34, color: scoreColor }}>{usesEstimates ? '–' : overall}</span>
+              {!usesEstimates && <span style={{ fontSize: 11, opacity: 0.7, fontWeight: 700 }}>/ 100</span>}
             </div>
           </div>
           <div>
-            <h2 style={{ margin: 0, fontSize: 28, fontWeight: 900, color: scoreColor }}>{usesEstimates ? 'Estimated: ' : ''}{scoreLabel}</h2>
+            <h2 style={{ margin: 0, fontSize: 28, fontWeight: 900, color: scoreColor }}>{usesEstimates ? 'Not rated yet' : scoreLabel}</h2>
             <p style={{ margin: '6px 0', fontSize: 14, opacity: 0.7 }}>{staffName} · {role}</p>
-            <Badge status={overall >= 70 ? 'approved' : overall >= 60 ? 'pending' : 'rejected'} label={scoreLabel} />
-            {disc.length > 0 && <p style={{ margin: '8px 0 0', fontSize: 12, color: '#ef4444', fontWeight: 700 }}><AlertCircle size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />Score reduced by {disc.length * 5}% due to {disc.length} disciplinary record(s).</p>}
-            <p style={{ margin: '8px 0 0', fontSize: 12, opacity: 0.6 }}>Estimate only: placeholder evaluation values are used where this workspace has no recorded evaluation data.</p>
+            {!usesEstimates && <Badge status={overall >= 70 ? 'approved' : overall >= 60 ? 'pending' : 'rejected'} label={scoreLabel} />}
+            {disc.length > 0 && <p style={{ margin: '8px 0 0', fontSize: 12, color: 'var(--danger)', fontWeight: 700 }}><AlertCircle size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />Score reduced by {disc.length * 5}% due to {disc.length} disciplinary record(s).</p>}
+            {usesEstimates && <p style={{ margin: '8px 0 0', fontSize: 12 }}>A score appears here once attendance or work has been recorded and reviewed.</p>}
           </div>
         </div>
       </Card>
@@ -1475,7 +1476,7 @@ function PerformanceTab({ staffId, staffName, role, staffAttendance, lessonNotes
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <m.icon size={16} style={{ color: m.color }} />
               <span style={{ fontWeight: 800, fontSize: 14 }}>{m.label}</span>
-              <span style={{ marginLeft: 'auto', fontSize: 9, fontWeight: 900, color: m.source === 'Measured' ? '#10b981' : '#64748b', textTransform: 'uppercase' }}>{m.source}</span>
+              <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 900, color: m.source === 'Measured' ? '#10b981' : '#64748b', textTransform: 'uppercase' }}>{m.source}</span>
             </div>
             <div style={{ background: 'var(--border-color)', borderRadius: 20, height: 8, overflow: 'hidden', marginBottom: 8 }}>
               <div style={{ height: '100%', width: `${m.score}%`, background: m.color, borderRadius: 20, transition: 'width 0.8s ease' }} />
@@ -1545,21 +1546,21 @@ function AwardsTab({ staffId, staffName, staffAwards, setStaffAwards, syncWithBa
           <Card>
             <h3 style={{ margin: '0 0 16px', fontWeight: 800, fontSize: 16 }}>Grant Award</h3>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Award Type</label>
-            <select value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
+            <select aria-label="Award Type" value={form.title} onChange={e => setForm(p => ({ ...p, title: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
               {AWARD_TYPES.map(a => <option key={a}>{a}</option>)}
             </select>
             {form.title === 'Custom...' && (
-              <input placeholder="Custom award title..." value={form.customTitle} onChange={e => setForm(p => ({ ...p, customTitle: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
+              <input aria-label="Custom award title" placeholder="Custom award title..." value={form.customTitle} onChange={e => setForm(p => ({ ...p, customTitle: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10, boxSizing: 'border-box' }} />
             )}
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Recipient</label>
-            <select value={form.recipientId} onChange={e => {
+            <select aria-label="Recipient" value={form.recipientId} onChange={e => {
               const s = staff.find(x => x.id === e.target.value);
               setForm(p => ({ ...p, recipientId: e.target.value, recipientName: s?.name || '' }));
             }} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 10 }}>
               {staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 4 }}>Reason</label>
-            <textarea value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Why this award is being given..." style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', marginBottom: 10, boxSizing: 'border-box' }} />
+            <textarea aria-label="Reason" value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Why this award is being given..." style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', marginBottom: 10, boxSizing: 'border-box' }} />
             <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 12, boxSizing: 'border-box' }} />
             <button onClick={handleGrant} style={{ width: '100%', padding: '12px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#f59e0b,#d97706)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>
               <Star size={15} style={{ marginRight: 8, verticalAlign: 'middle' }} /> Grant Award
@@ -1599,13 +1600,14 @@ function AwardsTab({ staffId, staffName, staffAwards, setStaffAwards, syncWithBa
 // ─────────────────────────────────────────────
 
 function NotificationsTab({ notifications, setNotifications, staffId }) {
+  const { confirm } = useFeedback();
   const markAllRead = () => {
     const updated = notifications.map(n => ({ ...n, read: true }));
     setNotifications(updated);
     localStorage.setItem(`wsn_${staffId}`, JSON.stringify(updated));
   };
-  const clear = () => {
-    if (!window.confirm(`Clear all ${notifications.length} notifications? This cannot be undone.`)) return;
+  const clear = async () => {
+    if (!await confirm({ title: 'Clear notifications?', message: `All ${notifications.length} notifications will be removed.`, confirmLabel: 'Clear' })) return;
     setNotifications([]);
     localStorage.removeItem(`wsn_${staffId}`);
   };
@@ -1620,7 +1622,7 @@ function NotificationsTab({ notifications, setNotifications, staffId }) {
           <p style={{ margin: 0, fontWeight: 700, opacity: 0.6 }}>{notifications.length} notification(s) · {notifications.filter(n => !n.read).length} unread</p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button onClick={markAllRead} style={{ padding: '7px 14px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-main)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Mark All Read</button>
-            <button onClick={clear} style={{ padding: '7px 14px', borderRadius: 10, border: '1px solid #ef444444', background: '#ef444411', color: '#ef4444', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Clear All</button>
+            <button onClick={clear} style={{ padding: '7px 14px', borderRadius: 10, border: '1px solid #ef444444', background: '#ef444411', color: 'var(--danger)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Clear All</button>
           </div>
         </div>
         {notifications.length === 0 ? (
@@ -1702,8 +1704,8 @@ function ReviewCenterTab({ lessonNotes, setLessonNotes, staffQuestions, setStaff
       {/* Pending Alert */}
       {all.filter(r => ['pending', 'submitted'].includes(r.approvalStatus)).length > 0 && (
         <div style={{ background: 'linear-gradient(135deg,#f59e0b22,#d9770622)', border: '1px solid #f59e0b44', borderRadius: 14, padding: '14px 20px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <AlertCircle size={18} style={{ color: '#f59e0b' }} />
-          <p style={{ margin: 0, fontWeight: 800, color: '#f59e0b' }}>{all.filter(r => ['pending', 'submitted'].includes(r.approvalStatus)).length} submission(s) awaiting review.</p>
+          <AlertCircle size={18} style={{ color: 'var(--warning)' }} />
+          <p style={{ margin: 0, fontWeight: 800, color: 'var(--warning)' }}>{all.filter(r => ['pending', 'submitted'].includes(r.approvalStatus)).length} submission(s) awaiting review.</p>
         </div>
       )}
 
@@ -1757,9 +1759,9 @@ function ReviewCenterTab({ lessonNotes, setLessonNotes, staffQuestions, setStaff
                   <td style={{ padding: '10px 12px' }}><Badge status={r.approvalStatus} /></td>
                   <td style={{ padding: '10px 12px' }}>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <button onClick={() => setActionModal({ item: r, newStatus: 'approved' })} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#10b98122', color: '#10b981', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Approve</button>
-                      <button disabled title="The backend has no revision workflow; reject with a reason instead." style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#8b5cf622', color: '#8b5cf6', fontWeight: 800, fontSize: 11, cursor: 'not-allowed', opacity: .55 }}>Revise</button>
-                      <button onClick={() => setActionModal({ item: r, newStatus: 'rejected' })} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#ef444422', color: '#ef4444', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Reject</button>
+                      <button onClick={() => setActionModal({ item: r, newStatus: 'approved' })} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#10b98122', color: 'var(--success)', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Approve</button>
+                      <button disabled title="The backend has no revision workflow; reject with a reason instead." style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#8b5cf622', color: 'var(--accent)', fontWeight: 800, fontSize: 11, cursor: 'not-allowed', opacity: .55 }}>Revise</button>
+                      <button onClick={() => setActionModal({ item: r, newStatus: 'rejected' })} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#ef444422', color: 'var(--danger)', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Reject</button>
                     </div>
                   </td>
                 </tr>
@@ -1880,8 +1882,8 @@ function AdminPerformanceTab({ staff, staffAttendance, lessonNotes, staffQuestio
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
-        <input placeholder="Filter by department..." value={deptFilter} onChange={e => setDeptFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />
-        <input placeholder="Filter by role..." value={roleFilter} onChange={e => setRoleFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />
+        <input aria-label="Filter by department" placeholder="Filter by department..." value={deptFilter} onChange={e => setDeptFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />
+        <input aria-label="Filter by role" placeholder="Filter by role..." value={roleFilter} onChange={e => setRoleFilter(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13 }} />
         <select value={sortBy} onChange={e => setSortBy(e.target.value)} style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, fontWeight: 700 }}>
           <option value="score">Sort by Score</option>
           <option value="name">Sort by Name</option>
@@ -1923,11 +1925,11 @@ function AdminPerformanceTab({ staff, staffAttendance, lessonNotes, staffQuestio
                     </td>
                     <td style={{ padding: '10px 12px' }}><Badge status={sc >= 70 ? 'approved' : sc >= 60 ? 'pending' : 'rejected'} label={level} /></td>
                     <td style={{ padding: '10px 12px', opacity: 0.7 }}>{s.attCount}</td>
-                    <td style={{ padding: '10px 12px' }}>{s.awards > 0 ? <span style={{ color: '#f59e0b', fontWeight: 800 }}><Award size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} />{s.awards}</span> : '—'}</td>
+                    <td style={{ padding: '10px 12px' }}>{s.awards > 0 ? <span style={{ color: 'var(--warning)', fontWeight: 800 }}><Award size={14} style={{ marginRight: 4, verticalAlign: 'middle' }} />{s.awards}</span> : '—'}</td>
                     <td style={{ padding: '10px 12px' }}>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button onClick={() => setSelected(s)} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: 'var(--accent-glow)', color: 'var(--accent)', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Detail</button>
-                        <button onClick={() => { setSelected(s); setDiscModal(true); }} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#ef444422', color: '#ef4444', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Action</button>
+                        <button onClick={() => { setSelected(s); setDiscModal(true); }} style={{ padding: '5px 10px', borderRadius: 8, border: 'none', background: '#ef444422', color: 'var(--danger)', fontWeight: 800, fontSize: 11, cursor: 'pointer' }}>Action</button>
                       </div>
                     </td>
                   </tr>
@@ -1945,20 +1947,20 @@ function AdminPerformanceTab({ staff, staffAttendance, lessonNotes, staffQuestio
             <h3 style={{ margin: '0 0 4px', fontWeight: 900, fontSize: 18 }}>Disciplinary Action</h3>
             <p style={{ margin: '0 0 18px', opacity: 0.6, fontSize: 13 }}>{selected.name}</p>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 6 }}>Action Type</label>
-            <select value={discForm.type} onChange={e => setDiscForm(p => ({ ...p, type: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 12 }}>
+            <select aria-label="Action Type" value={discForm.type} onChange={e => setDiscForm(p => ({ ...p, type: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, marginBottom: 12 }}>
               <option>Warning</option>
               <option>Performance Improvement Plan</option>
               <option>Training Recommendation</option>
               <option>Formal Caution</option>
             </select>
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 6 }}>Reason *</label>
-            <textarea value={discForm.reason} onChange={e => setDiscForm(p => ({ ...p, reason: e.target.value }))} rows={3} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', boxSizing: 'border-box', marginBottom: 12 }} placeholder="Detailed reason for action..." />
+            <textarea aria-label="Reason" value={discForm.reason} onChange={e => setDiscForm(p => ({ ...p, reason: e.target.value }))} rows={3} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, resize: 'vertical', boxSizing: 'border-box', marginBottom: 12 }} placeholder="Detailed reason for action..." />
             <label style={{ display: 'block', fontWeight: 700, fontSize: 12, marginBottom: 6 }}>Review Date</label>
-            <input type="date" value={discForm.reviewDate} onChange={e => setDiscForm(p => ({ ...p, reviewDate: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, boxSizing: 'border-box', marginBottom: 16 }} />
-            {discMsg && <p style={{ color: '#10b981', fontWeight: 700, marginBottom: 10 }}>{discMsg}</p>}
+            <input aria-label="Review Date" type="date" value={discForm.reviewDate} onChange={e => setDiscForm(p => ({ ...p, reviewDate: e.target.value }))} style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'var(--bg-page)', color: 'var(--text-main)', fontSize: 13, boxSizing: 'border-box', marginBottom: 16 }} />
+            {discMsg && <p style={{ color: 'var(--success)', fontWeight: 700, marginBottom: 10 }}>{discMsg}</p>}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button onClick={() => setDiscModal(null)} style={{ padding: '10px 20px', borderRadius: 10, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-main)', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
-              <button onClick={handleIssueDisciplinary} style={{ padding: '10px 20px', borderRadius: 10, border: 'none', background: '#ef4444', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Issue Record</button>
+              <button onClick={handleIssueDisciplinary} style={{ padding: '10px 20px', borderRadius: 10, border: 'none', background: 'var(--danger-fill)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}>Issue Record</button>
             </div>
           </div>
         </div>

@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Upload, FileText, CheckCircle, Trash, Eye, Layout, Settings, Layers, ShieldCheck, RotateCcw, Copy, History } from 'lucide-react';
 import { backendRequest } from '../services/apiClient';
+import { useFeedback } from '../context/FeedbackContext';
 
 export default function ReportTemplateSettings({ backendUrl, token, departments = {}, reportTemplates = [], setReportTemplates }) {
+  const { confirm } = useFeedback();
   const [activeTab, setActiveTab] = useState('templates');
   const [uploading, setUploading] = useState(false);
   const [deploying, setDeploying] = useState(false);
@@ -146,7 +148,7 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
   };
 
   const handleDelete = async (id) => {
-    if (!confirm("Are you sure you want to remove this template assignment? Existing report data will remain but will use the next available template.")) return { success: false, cancelled: true };
+    if (!await confirm({ title: 'Remove template?', message: 'Existing report data stays and will use the next available template.', confirmLabel: 'Remove' })) return { success: false, cancelled: true };
     
     setDeletingId(id);
     setActionError('');
@@ -198,20 +200,20 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
         </div>
       </div>
 
-      <div className="flex gap-6 mb-8" style={{ borderBottom: '1px solid rgba(0,0,0,0.05)' }}>
+      <div className="toolbar-group mb-2">
         <button 
-          className={`pb-3 px-2 flex items-center gap-2 transition-all ${activeTab === 'templates' ? 'border-b-4 border-primary font-bold text-primary scale-105' : 'text-gray-500 opacity-60 hover:opacity-100'}`}
+          className={`btn ${activeTab === 'templates' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={activeTab === 'templates'}
           onClick={() => setActiveTab('templates')}
         >
           <Layers size={18} /> Active Assignments
         </button>
         <button 
-          className={`pb-3 px-2 flex items-center gap-2 transition-all ${activeTab === 'upload' ? 'border-b-4 border-primary font-bold text-primary scale-105' : 'text-gray-500 opacity-60 hover:opacity-100'}`}
+          className={`btn ${activeTab === 'upload' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={activeTab === 'upload'}
           onClick={() => setActiveTab('upload')}
         >
           <Settings size={18} /> Configure New Template
         </button>
-        <button className={`pb-3 px-2 flex items-center gap-2 transition-all ${activeTab === 'history' ? 'border-b-4 border-primary font-bold text-primary' : 'text-gray-500 opacity-60'}`} onClick={() => setActiveTab('history')}><History size={18} /> Deployment History</button>
+        <button className={`btn ${activeTab === 'history' ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={activeTab === 'history'} onClick={() => setActiveTab('history')}><History size={18} /> Deployment History</button>
       </div>
 
       {actionError && <div role="alert" style={{ marginBottom: '18px', padding: '12px 14px', border: '1px solid #fecaca', borderRadius: '10px', background: '#fef2f2', color: '#b91c1c', fontWeight: 700 }}>{actionError}</div>}
@@ -227,7 +229,7 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
             )}
             <div className="form-group">
               <label className="font-bold mb-2 block">Assignment Name</label>
-              <input 
+              <input aria-label="Assignment Name" 
                 type="text" 
                 className="premium-input"
                 placeholder="e.g., Official Preschool Template" 
@@ -239,7 +241,7 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
             
             <div className="form-group">
               <label className="font-bold mb-2 block">Target Department / Class</label>
-              <select 
+              <select aria-label="Target Department / Class" 
                 className="premium-input"
                 value={formData.assignedTo} 
                 onChange={e => setFormData({...formData, assignedTo: e.target.value})}
@@ -368,7 +370,7 @@ export default function ReportTemplateSettings({ backendUrl, token, departments 
 
       {activeTab === 'templates' && (
         <div className="animate-slide-up">
-          {reportTemplates.length > 0 && <div className="card p-6 mb-6" style={{ overflowX: 'auto' }}><h3 style={{ marginBottom: 12 }}>Assignment Matrix</h3><table className="table"><thead><tr><th>Target</th>{reportTemplates.map(t => <th key={t.id}>{t.name}</th>)}</tr></thead><tbody>{[...Object.keys(departments), ...Object.values(departments).flat()].map(target => <tr key={target}><td style={{ fontWeight: 800 }}>{target}</td>{reportTemplates.map(t => <td key={t.id} style={{ textAlign: 'center' }}>{t.assignedTo === target ? <CheckCircle size={16} style={{ color: '#10b981' }} /> : '—'}</td>)}</tr>)}</tbody></table></div>}
+          {reportTemplates.length > 0 && <div className="card p-6 mb-6" style={{ overflowX: 'auto' }}><h3 style={{ marginBottom: 12 }}>Assignment Matrix</h3><table className="table"><thead><tr><th>Target</th>{reportTemplates.map(t => <th key={t.id}>{t.name}</th>)}</tr></thead><tbody>{[...Object.keys(departments), ...Object.values(departments).flat()].map(target => <tr key={target}><td style={{ fontWeight: 800 }}>{target}</td>{reportTemplates.map(t => <td key={t.id} style={{ textAlign: 'center' }}>{t.assignedTo === target ? <CheckCircle size={16} style={{ color: 'var(--success)' }} /> : '—'}</td>)}</tr>)}</tbody></table></div>}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {reportTemplates.length === 0 ? (
             <div className="col-span-full py-20 text-center opacity-30 card border-dashed">

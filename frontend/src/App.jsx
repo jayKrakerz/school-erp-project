@@ -12,7 +12,7 @@ import {
   Clock3, Pencil, Lightbulb, AlertTriangle
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import { applyPlugin } from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { createUUID, dbOperations } from './services/db';
 import { syncService } from './services/syncService';
@@ -22,11 +22,14 @@ import Login from './Login';
 import StudentProfile from './StudentProfile';
 import DashboardChart from './DashboardChart';
 import SyncManager from './components/SyncManager';
+import ChangePasswordModal from './components/ChangePasswordModal';
 import { useBranding } from './context/BrandingContext';
 import { useFeedback } from './context/FeedbackContext';
 import StudentRegisterModal from './components/StudentRegisterModal';
 import Pagination from './components/ui/Pagination';
 import usePagination from './hooks/usePagination';
+
+applyPlugin(jsPDF);
 
 const Payments = lazy(() => import('./pages/Payments'));
 const Staff = lazy(() => import('./pages/Staff'));
@@ -317,10 +320,10 @@ export default function App() {
 
   const getTermFee = (className) => {
     const cls = (className || '').toUpperCase();
-    for (const [key, fee] of Object.entries(feeConfig)) {
-      if (cls.includes(key)) return fee;
-    }
-    return 1000; // Default fallback
+    if (cls in feeConfig) return feeConfig[cls];
+    // Otherwise the closest group fee: "BASIC 6" covers "BASIC 6 A".
+    const group = Object.keys(feeConfig).filter(key => cls.includes(key)).sort((a, b) => b.length - a.length)[0];
+    return group ? feeConfig[group] : 1000; // Default fallback
   };
 
   const calculateStudentFees = (student) => {
@@ -419,7 +422,9 @@ export default function App() {
   useEffect(() => {
     if (!sidebarOpen || !isMobileNav) return;
     const closeOnEscape = (event) => {
-      if (event.key === 'Escape') setSidebarOpen(false);
+      if (event.key !== 'Escape') return;
+      setSidebarOpen(false);
+      [...document.querySelectorAll('.modal')].pop()?.querySelector('[aria-label^="Close"]')?.click();
     };
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
@@ -538,11 +543,13 @@ export default function App() {
   const [showActivationModal, setShowActivationModal] = useState(false);
   const [pendingActivationUser, setPendingActivationUser] = useState(null);
   const [showReminderModal, setShowReminderModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
   const [isSendingReminders, setIsSendingReminders] = useState(false);
   const remindedIds = React.useRef(new Set()); // so a retry skips parents already texted
   const [reminderNote, setReminderNote] = useState(
     localStorage.getItem('erp_reminder_note') ||
-    'Dear Parent, this is a reminder regarding your child\'s outstanding fees at TRUE STAR ACADEMY. Please kindly settle the balance at your earliest convenience.'
+    'Dear Parent, this is a reminder regarding your child\'s outstanding fees at school. Please kindly settle the balance at your earliest convenience.'
   );
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
@@ -696,11 +703,19 @@ export default function App() {
       }
     };
 
+    // What this browser already holds, so the server only sends what differs.
+    let known = { version: '', hashes: {}, data: {} };
+
     const loadData = async (isPolling = false) => {
       if (!isPolling) setIsLoading(true);
+      const base = known;
       try {
         const res = await fetch(`${CONFIG.backendUrl}/data`, {
-          headers: { 'Authorization': `Bearer ${token}` }
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'X-Data-Version': base.version,
+            'X-Data-Hashes': JSON.stringify(base.hashes)
+          }
         });
 
         if (res.status === 401) {
@@ -716,9 +731,19 @@ export default function App() {
           return;
         }
 
-        const data = await res.json();
+        const update = await res.json();
         syncService.reportBackendReachable(true);
         setDataNotice(null);
+        if (update.unchanged) {
+          syncService.sync();
+          return;
+        }
+        const isFirstLoad = !base.version;
+        const data = Object.fromEntries(Object.keys(update.hashes).map(key =>
+          [key, key in update.changed ? update.changed[key] : base.data[key]]));
+        known = { version: update.version, hashes: update.hashes, data };
+        // Leave untouched sections alone so a poll can't undo an edit still being saved.
+        const changed = key => isFirstLoad || key in update.changed;
 
         // The server is the single source of truth and already scopes everything
         // to this user's school. Replace state directly — do NOT merge with the
@@ -733,34 +758,34 @@ export default function App() {
           return arr;
         };
 
-        setStudents(data.students || []);
-        setPayments(data.payments || []);
-        setReports(data.reports || []);
-        setDeleted(data.deleted || []);
-        setUsers(data.users || []);
-        setStaff(data.staff || []);
-        setActivityLog(data.activity_log || []);
-        setAttendance(data.attendance || {});
-        setCurrencyCode(data.currency || 'GHS');
-        if (!isEditingFeeConfig.current) setFeeConfig(data.feeConfig || {});
-        if (data.schoolInfo) setSchoolInfo(data.schoolInfo);
-        setExpenditures(data.expenditures || []);
-        setStaffAttendance(data.staffAttendance || []);
-        setStaffQuestions(data.staffQuestions || []);
-        setLessonNotes(data.lessonNotes || []);
-        setStaffAwards(data.staffAwards || []);
-        setStaffDisciplinary(data.staffDisciplinary || []);
-        setStaffTasks(data.staffTasks || []);
-        setTransportRoutes(data.transportRoutes || []);
-        setBuses(data.buses || []);
-        setDrivers(data.drivers || []);
-        setTransportEnrollments(data.studentTransport || []);
-        setTransportInvoices(data.transportInvoices || []);
-        setTransportMaintenance(data.transportMaintenance || []);
-        if (!isEditingFeedingConfig.current) setFeedingConfig(data.feedingConfig || {});
-        setFeedingRecords(data.feedingRecords || []);
-        setAllClasses(normaliseClasses(data.allClasses));
-        setSettings(data.settings || { logoUrl: '', backgroundUrl: '' });
+        if (changed('students')) setStudents(data.students || []);
+        if (changed('payments')) setPayments(data.payments || []);
+        if (changed('reports')) setReports(data.reports || []);
+        if (changed('deleted')) setDeleted(data.deleted || []);
+        if (changed('users')) setUsers(data.users || []);
+        if (changed('staff')) setStaff(data.staff || []);
+        if (changed('activity_log')) setActivityLog(data.activity_log || []);
+        if (changed('attendance')) setAttendance(data.attendance || {});
+        if (changed('currency')) setCurrencyCode(data.currency || 'GHS');
+        if (changed('feeConfig') && !isEditingFeeConfig.current) setFeeConfig(data.feeConfig || {});
+        if (changed('schoolInfo') && data.schoolInfo) setSchoolInfo(data.schoolInfo);
+        if (changed('expenditures')) setExpenditures(data.expenditures || []);
+        if (changed('staffAttendance')) setStaffAttendance(data.staffAttendance || []);
+        if (changed('staffQuestions')) setStaffQuestions(data.staffQuestions || []);
+        if (changed('lessonNotes')) setLessonNotes(data.lessonNotes || []);
+        if (changed('staffAwards')) setStaffAwards(data.staffAwards || []);
+        if (changed('staffDisciplinary')) setStaffDisciplinary(data.staffDisciplinary || []);
+        if (changed('staffTasks')) setStaffTasks(data.staffTasks || []);
+        if (changed('transportRoutes')) setTransportRoutes(data.transportRoutes || []);
+        if (changed('buses')) setBuses(data.buses || []);
+        if (changed('drivers')) setDrivers(data.drivers || []);
+        if (changed('studentTransport')) setTransportEnrollments(data.studentTransport || []);
+        if (changed('transportInvoices')) setTransportInvoices(data.transportInvoices || []);
+        if (changed('transportMaintenance')) setTransportMaintenance(data.transportMaintenance || []);
+        if (changed('feedingConfig') && !isEditingFeedingConfig.current) setFeedingConfig(data.feedingConfig || {});
+        if (changed('feedingRecords')) setFeedingRecords(data.feedingRecords || []);
+        if (changed('allClasses')) setAllClasses(normaliseClasses(data.allClasses));
+        if (changed('settings')) setSettings(data.settings || { logoUrl: '', backgroundUrl: '' });
         // Merge backend departments with defaults so new schools (empty {}) still show all 5 cats: PRESCHOOL I/II, LOWER/UPPER PRIMARY, JHS — fixes Select Department showing only 2
         const _DEFAULT = {
           "PRESCHOOL I": ["CRECHE", "NURSERY 1", "NURSERY ONE", "NURSERY 1A", "NURSERY 1B"],
@@ -769,18 +794,18 @@ export default function App() {
           "UPPER PRIMARY": ["BASIC 4", "BASIC 5", "BASIC 6"],
           "JHS": ["BASIC 7", "BASIC 8", "BASIC 9"]
         };
-        if (data.departments && Object.keys(data.departments).length > 0) {
+        if (changed('departments') && data.departments && Object.keys(data.departments).length > 0) {
           setDepartments(prev => ({ ..._DEFAULT, ...data.departments }));
         } else if (!data.departments || Object.keys(data.departments).length === 0) {
           setDepartments(prev => (Object.keys(prev).length >= 5 ? prev : { ..._DEFAULT, ...prev }));
         }
-        setReportTemplates(data.reportTemplates || []);
+        if (changed('reportTemplates')) setReportTemplates(data.reportTemplates || []);
 
         // Delaying the hasLoaded flag to ensure state updates settle before syncing triggers
         setTimeout(() => { hasLoaded.current = true; }, 1000);
 
         // Replace, rather than merge, the authenticated tenant's offline snapshot.
-        await replaceCachedTenantSnapshot(user?.schoolId, {
+        if (['students', 'payments', 'reports'].some(changed)) await replaceCachedTenantSnapshot(user?.schoolId, {
           students: data.students || [],
           payments: data.payments || [],
           reports: data.reports || []
@@ -844,11 +869,14 @@ export default function App() {
       }
     }
 
-    const interval = setInterval(() => {
-      if (token) loadData(true);
-    }, 10000); // 10s poll for better real-time experience
+    const refresh = () => {
+      if (token && !document.hidden) loadData(true);
+    };
+    const interval = setInterval(refresh, 20000);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
       if (loadDataRef.current === loadData) loadDataRef.current = null;
     };
   }, [token]);
@@ -1148,13 +1176,7 @@ export default function App() {
     const monthSignups = signups.filter(s => parseLogDate(s.time) >= startOfMonth).length;
 
     const totalExpenses = (expenditures || []).reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
-    let feedingRevenue = 0;
-    Object.entries(attendance || {}).forEach(([date, dayEntry]) => {
-      const dayData = dayEntry.records || dayEntry;
-      (students || []).forEach(s => {
-        if (dayData[s.sid] === 'present') feedingRevenue += (feedingConfig[s.class] || 5);
-      });
-    });
+    const feedingRevenue = (feedingRecords || []).reduce((sum, r) => sum + (parseFloat(r.totalIncome) || 0), 0);
 
     return {
       total, males, females, revenue, arrears,
@@ -1165,7 +1187,7 @@ export default function App() {
       todaySignups, weekSignups, monthSignups,
       expected, totalExpenses, feedingRevenue, netProfit: (revenue + feedingRevenue) - totalExpenses
     };
-  }, [students, payments, feeConfig, filteredStudents, filteredPayments, activityLog, expenditures, feedingConfig, attendance]);
+  }, [students, payments, feeConfig, filteredStudents, filteredPayments, activityLog, expenditures, feedingRecords]);
 
   const studentBalances = useMemo(() => {
     const balances = {};
@@ -1291,7 +1313,7 @@ export default function App() {
         const newUrl = e.target.result;
         // cap 2MB like student photo check to avoid 413 / quota errors
         if (newUrl.length > 2 * 1024 * 1024 * 1.37) {
-          alert("Image is too large. Please select a photo under 2MB.");
+          feedback.toast.error("Image is too large. Please select a photo under 2MB.");
           return;
         }
         setSettings(prev => {
@@ -1319,13 +1341,13 @@ export default function App() {
       const data = await res.json();
       if (data.success) {
         setSettings(prev => ({ ...prev, [`${type}Url`]: data.url }));
-        alert(`${type === 'logo' ? 'Logo' : 'Background'} updated successfully!`);
+        feedback.toast.success(`${type === 'logo' ? 'Logo' : 'Background'} updated successfully!`);
       } else {
-        alert(data.error || "Upload failed");
+        feedback.toast.error(data.error || "Upload failed");
       }
     } catch (e) {
       console.error("Upload error", e);
-      alert("Error uploading image");
+      feedback.toast.error("Error uploading image");
     } finally {
       const fetchExtraData = async () => {
         try {
@@ -1430,13 +1452,13 @@ export default function App() {
           localStorage.setItem('erp_branding_cache', JSON.stringify(data.schoolInfo));
         }
       } else if (res.status === 403) {
-        alert(data.error || "Access denied. Please contact your administrator.");
+        throw new Error(data.error || "Access denied. Please contact your administrator.");
       } else {
-        alert(data.error || "Invalid credentials.");
+        throw new Error(data.error || "Incorrect email or password.");
       }
     } catch (e) {
       console.error("Login request failed", e);
-      alert("Cannot reach the server. Please check your connection and try again.");
+      throw e instanceof TypeError ? new Error("Cannot reach the server. Please check your connection and try again.") : e;
     } finally {
       setIsLoading(false);
     }
@@ -1497,7 +1519,7 @@ export default function App() {
   const processUserActivation = async (u, newPassword) => {
     const trimmedPw = (newPassword || '').trim();
     if (trimmedPw.length < 8) {
-      alert("Password must be at least 8 characters.");
+      feedback.toast.error("Password must be at least 8 characters.");
       return;
     }
 
@@ -1524,13 +1546,13 @@ export default function App() {
           }
           return usr;
         }));
-        alert(`${u.name}'s account has been successfully activated and password reset!`);
+        feedback.toast.success(`${u.name}'s account has been successfully activated and password reset!`);
       } else {
         throw new Error(data.error || "Backend failed to activate");
       }
     } catch (err) {
       console.warn("Backend activation error", err);
-      alert(err.message || "Activation failed. The account was not changed.");
+      feedback.toast.error(err.message || "Activation failed. The account was not changed.");
     } finally {
       if (didActivate) {
         setShowActivationModal(false);
@@ -1718,7 +1740,7 @@ export default function App() {
   };
 
   const handleDeleteReport = async (id) => {
-    if (!confirm("Move this report to the Recycle Bin?")) return false;
+    if (!await feedback.confirm({ title: 'Delete report?', message: 'It moves to the Recycle Bin, where you can restore it.', confirmLabel: 'Delete' })) return false;
     const previous = reports;
     setReports(prev => prev.filter(r => r.id !== id));
     try {
@@ -1735,7 +1757,7 @@ export default function App() {
   const handleBulkDeleteReports = async () => {
     if (selectedStudentIds.length === 0) return;
     const count = selectedStudentIds.length;
-    if (confirm(`Are you sure you want to delete ALL reports for the ${count} selected students? This action cannot be undone.`)) {
+    if (await feedback.confirm({ title: 'Delete reports?', message: `All reports for the ${count} selected students will move to the Recycle Bin.`, confirmLabel: 'Delete reports' })) {
       // Find all reports belonging to selected students
       const selectedStudents = students.filter(s => selectedStudentIds.includes(s.id));
       const reportsToDelete = (reports || []).filter(r =>
@@ -1743,7 +1765,7 @@ export default function App() {
       );
 
       if (reportsToDelete.length === 0) {
-        alert("No reports found for the selected students.");
+        feedback.toast.info("No reports found for the selected students.");
         return;
       }
 
@@ -1872,7 +1894,7 @@ export default function App() {
       return true;
     } catch (e) {
       console.error("Failed to save report", e);
-      alert("Error saving report to server.");
+      feedback.toast.error("The report could not be saved. Please try again.");
     }
     return false;
   };
@@ -1993,7 +2015,7 @@ export default function App() {
     const classStudents = students.filter(s => !finalClass || s.class === finalClass);
     
     if (classStudents.length === 0) {
-      alert("No students found in the selected class.");
+      feedback.toast.warning("No students found in the selected class.");
       return;
     }
 
@@ -2159,7 +2181,7 @@ export default function App() {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(18);
       doc.setTextColor(88, 28, 135);
-      doc.text((schoolInfo.schoolName || "TRUE STAR MONTESSORI SCHOOL").toUpperCase(), x + 38, y + 18);
+      doc.text((schoolInfo.schoolName || "School").toUpperCase(), x + 38, y + 18);
 
       doc.setFontSize(8);
       doc.setTextColor(100);
@@ -2219,8 +2241,8 @@ export default function App() {
           ['Payment Mode', p.paymentMethod || p.method || 'Cash / Mobile Money']
         ],
         theme: 'grid',
-        headStyles: { fillColor: [126, 34, 206], fontSize: 10, halign: 'center' },
-        styles: { fontSize: 9, cellPadding: 4, font: 'helvetica' },
+        headStyles: { fillColor: [126, 34, 206], fontSize: 11, halign: 'center' },
+        styles: { fontSize: 11, cellPadding: 4, font: 'helvetica' },
         columnStyles: {
           0: { cellWidth: 'auto' },
           1: { cellWidth: 45, halign: 'right', fontStyle: 'bold' }
@@ -2339,8 +2361,8 @@ export default function App() {
           ['Payment Method', p.paymentMethod || p.method || 'Cash/Transfer']
         ],
         theme: 'striped',
-        headStyles: { fillColor: [126, 34, 206], fontSize: 10 },
-        styles: { fontSize: 9, cellPadding: 3 },
+        headStyles: { fillColor: [126, 34, 206], fontSize: 11 },
+        styles: { fontSize: 11, cellPadding: 3 },
         columnStyles: { 0: { fontStyle: 'bold' } },
         didParseCell: function (data) {
           if (data.row.index === 1) { // OUTSTANDING BALANCE row
@@ -2356,9 +2378,6 @@ export default function App() {
       doc.setFont("helvetica", "italic");
       doc.text("\"Thank you for your prompt payment. Keep this receipt for your records.\"", centerX, finalY + 8, { align: 'center' });
 
-      doc.setFont("helvetica", "normal");
-      doc.setTextColor(126, 34, 206);
-      doc.text("www.truestar.com", centerX, finalY + 12, { align: 'center' });
     };
 
     if (bulkLayout === 'row') {
@@ -2391,14 +2410,14 @@ export default function App() {
     const names = students.map(s => s.name);
     const duplicates = [...new Set(names.filter((name, index) => names.indexOf(name) !== index))];
     if (duplicates.length === 0) {
-      alert("No duplicate student names found! Everything looks clean.");
+      feedback.toast.success("No duplicate student names found.");
     } else {
-      alert(`Duplicate names found:\n${duplicates.join(', ')}\n\nPlease review these records in the student list.`);
+      feedback.toast.warning({ message: `${duplicates.length} duplicate names: ${duplicates.join(', ')}`, duration: 15000 });
     }
   };
 
   const generateClassRecord = () => {
-    if (!studentFilter) return alert("Select a class first!");
+    if (!studentFilter) return feedback.toast.warning("Choose a class in Filter & Sort first.");
     const classList = students.filter(s => s.class === studentFilter);
     const doc = new jsPDF();
     doc.setFontSize(20);
@@ -2415,9 +2434,27 @@ export default function App() {
     doc.save(`Class_Record_${studentFilter}.pdf`);
   };
 
+  const downloadBackup = async () => {
+    setIsDownloadingBackup(true);
+    try {
+      const response = await fetch(`${CONFIG.backendUrl}/backup`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error('The backup could not be created.');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = `school-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      feedback.toast.success('Backup downloaded. Keep it somewhere private: it contains student and staff records.');
+    } catch (error) {
+      feedback.toast.error(error.message || 'The backup could not be created.');
+    } finally {
+      setIsDownloadingBackup(false);
+    }
+  };
+
   const handleProcessPayment = async (studentId, amount, method = 'Not recorded') => {
     if (!['ADMIN', 'ACCOUNTANT'].includes((user?.role || '').toUpperCase())) {
-      alert('Only administrators and accountants can record payments.');
+      feedback.toast.error('Only administrators and accountants can record payments.');
       return false;
     }
     const sList = user?.role === 'TEACHER' ? filteredStudents : students;
@@ -2433,7 +2470,7 @@ export default function App() {
     const totalExpected = fees.totalDue;
     const outstanding = Math.max(0, totalExpected - totalPaidSoFar);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > outstanding) {
-      alert(`Enter an amount between 0.01 and ${currencySymbol}${convertAmount(outstanding).toLocaleString()}.`);
+      feedback.toast.error(`Enter an amount between 0.01 and ${currencySymbol}${convertAmount(outstanding).toLocaleString()}.`);
       return false;
     }
     const newBalance = outstanding - numericAmount;
@@ -2627,23 +2664,21 @@ export default function App() {
     try {
       const requestId = createRequestId('expense');
       const transaction = { ...newExp, id: requestId, requestId, schoolId: user?.schoolId };
-      const updatedList = [...expenditures, transaction];
-      
-      setExpenditures(updatedList);
-      const success = await syncWithBackend('expenditures', updatedList, 'replace');
+
+      setExpenditures([...expenditures, transaction]);
+      const success = await syncWithBackend('expenditures', transaction, 'add', null, requestId);
       
       if (success !== false) {
-        alert("Transaction saved successfully!");
         return true;
       } else {
         setExpenditures(previous);
-        alert("Failed to sync expenditure with server.");
+        feedback.toast.error("The expense was not saved. Please try again.");
         return false;
       }
     } catch (e) {
       setExpenditures(previous);
       console.error("Failed to save expenditure", e);
-      alert("Error saving transaction.");
+      feedback.toast.error("The expense was not saved. Please try again.");
       return false;
     }
   };
@@ -2696,13 +2731,13 @@ export default function App() {
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} id="sidebar" aria-label="Primary navigation" aria-hidden={isMobileNav && !sidebarOpen ? 'true' : undefined} {...(isMobileNav && !sidebarOpen ? { inert: '' } : {})} style={{ zIndex: 100, display: 'flex', flexDirection: 'column' }}>
         <div className="sidebar-header" style={{ flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '20px 10px' }}>
           <img src={branding.logoUrl || settings.logoUrl || "/logo.png"} alt="Logo" style={{ width: '70px', height: '70px', marginBottom: '10px', borderRadius: '15px' }} />
-          <h2 style={{ fontSize: '15px', fontWeight: 900, color: 'white', letterSpacing: '-0.5px' }}>{branding.schoolName || schoolInfo.schoolName}</h2>
+          <h2 style={{ fontSize: '15px', fontWeight: 900, color: 'white', letterSpacing: '-0.5px' }}>{schoolInfo.schoolName || branding.schoolName}</h2>
           <div style={{
             display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px',
-            fontSize: '9px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px',
+            fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px',
             padding: '4px 10px', borderRadius: '20px',
             background: isSyncing ? 'rgba(59,130,246,0.1)' : (networkStatus === 'online' ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)'),
-            color: isSyncing ? '#3b82f6' : (networkStatus === 'online' ? '#22c55e' : '#ef4444'),
+            color: isSyncing ? '#93c5fd' : (networkStatus === 'online' ? '#4ade80' : '#fca5a5'),
             border: `1px solid ${isSyncing ? 'rgba(59,130,246,0.2)' : (networkStatus === 'online' ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)')}`
           }}>
             <div style={{
@@ -2712,7 +2747,6 @@ export default function App() {
             }}></div>
             {isSyncing ? 'Syncing...' : (networkStatus === 'online' ? 'Online' : 'Offline Mode')}
           </div>
-          <p style={{ fontSize: '10px', color: 'var(--text-sidebar)', letterSpacing: '1px', marginTop: '8px' }}>v2.9.0-LIVE-SYNC</p>
           <button className="mobile-only btn btn-icon" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} style={{ position: 'absolute', top: '10px', right: '10px' }}><X size={18} aria-hidden="true" /></button>
         </div>
         <nav className="sidebar-nav" style={{ flex: 1, overflowY: 'auto' }}>
@@ -2725,7 +2759,7 @@ export default function App() {
           <Link to="/students" aria-current={activeView === 'students' ? 'page' : undefined} className={`nav-link ${activeView === 'students' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
             <Users size={18} /> Students
             {user?.role === 'TEACHER'
-              ? <span className="nav-badge" style={{ background: 'var(--accent)', fontSize: '9px' }}>{filteredStudents.length}</span>
+              ? <span className="nav-badge" style={{ background: 'var(--accent-fill)', fontSize: '11px' }}>{filteredStudents.length}</span>
               : <span className="nav-badge">{students.length}</span>
             }
           </Link>
@@ -2763,7 +2797,7 @@ export default function App() {
           {/* STAFF — ADMIN + ACCOUNTANT */}
           {(user?.role?.toUpperCase() === 'ADMIN' || user?.role?.toUpperCase() === 'ACCOUNTANT') && (
             <Link to="/staff" aria-current={activeView === 'staff' ? 'page' : undefined} className={`nav-link ${activeView === 'staff' ? 'active' : ''}`} onClick={() => setSidebarOpen(false)}>
-              <User size={18} /> Staff <span className="nav-badge" style={{ background: 'var(--accent)' }}>{staff.length}</span>
+              <User size={18} /> Staff <span className="nav-badge" style={{ background: 'var(--accent-fill)' }}>{staff.length}</span>
             </Link>
           )}
 
@@ -2806,13 +2840,13 @@ export default function App() {
             <div style={{ fontWeight: 700, fontSize: '13px' }}>{(user?.name || 'User').toUpperCase()}</div>
             <span style={{
               display: 'inline-block', marginTop: '4px',
-              padding: '2px 10px', borderRadius: '10px', fontSize: '10px', fontWeight: 800, letterSpacing: '1px',
+              padding: '2px 10px', borderRadius: '10px', fontSize: '11px', fontWeight: 800, letterSpacing: '1px',
               background: user?.role === 'ADMIN' ? 'rgba(239,68,68,0.15)' : user?.role === 'ACCOUNTANT' ? 'rgba(34,197,94,0.15)' : 'rgba(168,85,247,0.15)',
-              color: user?.role === 'ADMIN' ? '#ef4444' : user?.role === 'ACCOUNTANT' ? '#22c55e' : '#a855f7',
+              color: user?.role === 'ADMIN' ? '#fca5a5' : user?.role === 'ACCOUNTANT' ? '#4ade80' : '#d8b4fe',
               border: `1px solid ${user?.role === 'ADMIN' ? 'rgba(239,68,68,0.3)' : user?.role === 'ACCOUNTANT' ? 'rgba(34,197,94,0.3)' : 'rgba(168,85,247,0.3)'}`
             }}>{user?.role || 'USER'}</span>
           </div>
-          <p style={{ fontSize: '10px', color: 'var(--text-muted)', margin: '5px 0' }}>Stable Release</p>
+          <button type="button" className="link-button btn-block" style={{ justifyContent: 'center', marginBottom: '6px' }} onClick={() => setShowPasswordModal(true)}>Change password</button>
           <button onClick={handleLogout} className="btn btn-secondary btn-block logout-btn">
             <LogOut size={16} /> LOGOUT
           </button>
@@ -2883,11 +2917,13 @@ export default function App() {
                   <div>
                     <span className="dashboard-eyebrow"><CalendarDays size={14} /> {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
                     <h1>Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, {(user?.name || 'Admin').split(' ')[0]}</h1>
-                    <p>Here is the latest financial and operational overview for {schoolInfo.schoolName || 'your school'}.</p>
+                    <p>{canSeeFees ? 'Here is the latest financial and operational overview for' : user?.assignedClass ? `You are looking after ${user.assignedClass} at` : 'Welcome to'} {schoolInfo.schoolName || 'your school'}.</p>
                   </div>
                   <div className="dashboard-hero-actions">
                     <button className="btn btn-secondary" onClick={() => navigate('/students')}><Users size={16} /> View Students</button>
-                    {user?.role?.toUpperCase() !== 'TEACHER' && <button className="btn btn-primary" onClick={() => navigate('/payments')}><ReceiptText size={16} /> View Payments</button>}
+                    {user?.role?.toUpperCase() === 'TEACHER' && <button className="btn btn-secondary" onClick={() => navigate('/reports')}><FileText size={16} /> Report Cards</button>}
+                    {user?.role?.toUpperCase() === 'TEACHER' && <button className="btn btn-primary" onClick={() => navigate('/attendance')}><CheckCircle size={16} /> Take Attendance</button>}
+                    {canSeeFees && <button className="btn btn-primary" onClick={() => navigate('/payments')}><ReceiptText size={16} /> View Payments</button>}
                   </div>
                 </div>
 
@@ -2995,7 +3031,7 @@ export default function App() {
                   <h1>Students</h1>
                   <div className="toolbar-group">
                     <div className="premium-search" style={{ flex: 1, minWidth: '200px' }}>
-                      <input
+                      <input aria-label="Search by Name, Class, or Date"
                         type="text"
                         placeholder="Search by Name, Class, or Date..."
                         value={searchQuery}
@@ -3020,7 +3056,7 @@ export default function App() {
                         {user?.role !== 'TEACHER' && (
                           <div className="form-group mb-1">
                             <label style={{ color: 'var(--text-main)' }}>Filter by Class</label>
-                            <select className="btn-block" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
+                            <select aria-label="Filter by Class" className="btn-block" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
                               <option value="">All Classes</option>
                               {Array.from(new Set([...(allClasses || []), ...students.map(s => (s.class || '').trim()).filter(Boolean)])).map(c => (
                                 <option key={c} value={c}>{c}</option>
@@ -3031,7 +3067,7 @@ export default function App() {
                         )}
                         <div className="form-group mb-1">
                           <label>Filter by Gender</label>
-                          <select className="btn-block" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
+                          <select aria-label="Filter by Gender" className="btn-block" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
                             <option value="all">All Genders</option>
                             <option value="M">Male</option>
                             <option value="F">Female</option>
@@ -3039,7 +3075,7 @@ export default function App() {
                         </div>
                         {canSeeFees && <div className="form-group mb-1">
                           <label>Filter by Fees</label>
-                          <select className="btn-block" value={arrearsFilter} onChange={(e) => setArrearsFilter(e.target.value)}>
+                          <select aria-label="Filter by Fees" className="btn-block" value={arrearsFilter} onChange={(e) => setArrearsFilter(e.target.value)}>
                             <option value="all">All Records</option>
                             <option value="previous">Previous Arrears</option>
                             <option value="current">Current Outstanding</option>
@@ -3047,7 +3083,7 @@ export default function App() {
                         </div>}
                         <div className="form-group mb-1">
                           <label>Sort By</label>
-                          <select className="btn-block" value={studentSort} onChange={(e) => setStudentSort(e.target.value)}>
+                          <select aria-label="Sort By" className="btn-block" value={studentSort} onChange={(e) => setStudentSort(e.target.value)}>
                             <option value="name">Name A-Z</option>
                             <option value="sid">Student ID</option>
                           </select>
@@ -3185,7 +3221,7 @@ export default function App() {
                             <td>{s.contact}</td>
                             {canSeeFees && <td style={{ fontWeight: 800, color: balance > 0 ? 'var(--danger)' : 'var(--success)' }}>
                               {arrearsFilter === 'previous'
-                                ? <>{currencySymbol}{convertAmount(s.prevArrears || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} <span style={{ fontSize: '10px', color: 'var(--text-main)' }}>(prev)</span></>
+                                ? <>{currencySymbol}{convertAmount(s.prevArrears || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} <span style={{ fontSize: '11px', color: 'var(--text-main)' }}>(prev)</span></>
                                 : <>{currencySymbol}{convertAmount(balance).toLocaleString(undefined, { minimumFractionDigits: 2 })}</>}
                             </td>}
                             <td><div className="table-actions">
@@ -3377,7 +3413,7 @@ export default function App() {
                   <section className="view active reports-page-view">
                     <div className="flex-between mb-2 flex-wrap" style={{ gap: '10px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', flexShrink: 0 }}>
+                        <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'var(--accent-fill)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', flexShrink: 0 }}>
                           <FileText size={18} aria-hidden="true" />
                         </div>
                         <div>
@@ -3389,7 +3425,7 @@ export default function App() {
                         {selectedStudentIds.length > 0 && (
                           <div className="flex-gap flex-wrap" style={{ alignItems: 'center', gap: '8px' }}>
                             <div style={{
-                              background: 'var(--accent)',
+                              background: 'var(--accent-fill)',
                               color: 'white',
                               padding: '4px 12px',
                               borderRadius: '8px',
@@ -3408,7 +3444,7 @@ export default function App() {
                                 COLORED
                               </label>
                               <div style={{ width: '1px', height: '18px', background: 'var(--glass-border)', margin: '0 4px' }}></div>
-                              <button className="btn btn-primary btn-sm" style={{ height: '26px', padding: '0 10px', fontSize: '10px' }} onClick={() => navigate('/bulk-print')}>
+                              <button className="btn btn-primary btn-sm" style={{ height: '26px', padding: '0 10px', fontSize: '11px' }} onClick={() => navigate('/bulk-print')}>
                                 <Printer size={12} /> PRINT ALL
                               </button>
                             </div>
@@ -3416,7 +3452,7 @@ export default function App() {
                         )}
                         {user?.role !== 'TEACHER' && (
                           <div className="form-group" style={{ margin: 0 }}>
-                              <select
+                              <select aria-label="Filter reports by class"
                                 className="btn btn-secondary"
                                 value={studentFilter}
                                 onChange={(e) => setStudentFilter(e.target.value)}
@@ -3501,7 +3537,7 @@ export default function App() {
                           height: '34px'
                         }}>
                           <Search size={14} opacity={0.6} color="var(--accent)" style={{ flexShrink: 0 }} />
-                          <input
+                          <input aria-label="Search name or ID"
                             type="text"
                             placeholder="Search name or ID..."
                             style={{
@@ -3649,7 +3685,7 @@ export default function App() {
                     <div className="flex-between mb-1">
                       <h1>Recycle Bin</h1>
                       <div className="flex-gap">
-                        <select
+                        <select aria-label="Recycle bin category"
                           className="btn btn-outline"
                           style={{ width: 'auto' }}
                           value={trashCategory}
@@ -3658,13 +3694,13 @@ export default function App() {
                           <option value="STUDENT">Deleted Students</option>
                           <option value="PAYMENT">Deleted Payments</option>
                         </select>
-                        <button className="btn btn-secondary" onClick={async () => {
+                        <button className="btn btn-secondary" disabled={!deleted.some(item => item?.type === trashCategory)} onClick={async () => {
                           const toRestore = deleted.filter(item => item.type === trashCategory);
                           const results = await Promise.all(toRestore.map(restoreDeletedItem));
                           const count = results.filter(Boolean).length;
                           if (count) feedback.toast.success(`${count} item${count === 1 ? '' : 's'} restored.`);
                         }}><RotateCcw size={16} aria-hidden="true" /> Restore Category</button>
-                        <button className="btn btn-outline" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} onClick={async () => {
+                        <button className="btn btn-outline" disabled={!deleted.some(item => item?.type === trashCategory)} style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} onClick={async () => {
                           const categoryItems = deleted.filter(item => item.type === trashCategory);
                           if (!categoryItems.length || !await feedback.confirm({ title: 'Permanently empty category?', message: `${categoryItems.length} item${categoryItems.length === 1 ? '' : 's'} will be deleted and cannot be restored.`, confirmLabel: 'Delete permanently' })) return;
                           try {
@@ -3685,6 +3721,9 @@ export default function App() {
                           </tr>
                         </thead>
                         <tbody>
+                          {!deleted.some(item => item?.type === trashCategory) && (
+                            <tr><td colSpan="4" className="table-empty-state">No deleted {trashCategory === 'STUDENT' ? 'students' : 'payments'}. Anything you delete can be restored from here.</td></tr>
+                          )}
                           {(Array.isArray(deleted) ? deleted : [])
                             .filter(item => item && item.type === trashCategory)
                             .map(item => (
@@ -3752,7 +3791,7 @@ export default function App() {
                           <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '15px' }}>Manage active classes. Adding/Removing here updates the entire school system.</p>
                           <div style={{ marginBottom: '15px' }}>
                             <label style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-muted)' }}>List View (One per line)</label>
-                            <textarea 
+                            <textarea aria-label="List View (One per line)" 
                               style={{ width: '100%', height: '200px', padding: '12px', borderRadius: '12px', border: '1px solid var(--border)', fontFamily: 'monospace', fontSize: '13px', marginTop: '5px', background: 'var(--bg-page)' }}
                               placeholder="Type classes here, one per line..."
                               value={localClassesText}
@@ -3766,7 +3805,10 @@ export default function App() {
                                 }
                               }}
                             />
-                            <p style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '8px' }}>Changes save automatically.</p>
+                            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px' }}>Changes save automatically.</p>
+                            <h3 style={{ marginTop: '28px' }}>Backup</h3>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 12px' }}>Download all of this school's records and files. Do this every week and keep the copy off this server.</p>
+                            <button type="button" className="btn btn-secondary" disabled={isDownloadingBackup} onClick={downloadBackup}><Download size={16} aria-hidden="true" /> {isDownloadingBackup ? 'Preparing...' : 'Download Backup'}</button>
                           </div>
                         </div>
 
@@ -3778,7 +3820,7 @@ export default function App() {
                           </h3>
                           <div className="form-group">
                             <label>Portal Display Name</label>
-                            <input
+                            <input aria-label="Portal Display Name"
                               type="text"
                               value={schoolInfo.schoolName}
                               onChange={e => setSchoolInfo({ ...schoolInfo, schoolName: e.target.value.toUpperCase() })}
@@ -3789,7 +3831,7 @@ export default function App() {
                           <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                             <div className="form-group">
                               <label>Academic Period (Year)</label>
-                              <input
+                              <input aria-label="Academic Period (Year)"
                                 type="text"
                                 value={schoolInfo.academicYear}
                                 onChange={e => setSchoolInfo({ ...schoolInfo, academicYear: e.target.value })}
@@ -3799,7 +3841,7 @@ export default function App() {
                             </div>
                             <div className="form-group">
                               <label>Current Term</label>
-                              <select
+                              <select aria-label="Current Term"
                                 value={schoolInfo.term}
                                 onChange={e => {
                                   const nextSchoolInfo = { ...schoolInfo, term: e.target.value };
@@ -3816,8 +3858,20 @@ export default function App() {
                             </div>
                           </div>
                           <div className="form-group">
+                            <label>School Phone</label>
+                            <input aria-label="School Phone" type="tel" value={schoolInfo.phone || ''} placeholder="Printed on report cards" onChange={e => setSchoolInfo({ ...schoolInfo, phone: e.target.value })} onBlur={() => saveSchoolInfo()} />
+                          </div>
+                          <div className="form-group">
+                            <label>School Email</label>
+                            <input aria-label="School Email" type="email" value={schoolInfo.email || ''} placeholder="Printed on report cards" onChange={e => setSchoolInfo({ ...schoolInfo, email: e.target.value })} onBlur={() => saveSchoolInfo()} />
+                          </div>
+                          <div className="form-group">
+                            <label>Mobile Money Number for Fees</label>
+                            <input aria-label="Mobile Money Number for Fees" type="tel" value={schoolInfo.momoNumber || ''} placeholder="Printed on report cards" onChange={e => setSchoolInfo({ ...schoolInfo, momoNumber: e.target.value })} onBlur={() => saveSchoolInfo()} />
+                          </div>
+                          <div className="form-group">
                             <label>System Currency</label>
-                            <select
+                            <select aria-label="System Currency"
                               value={currencyCode}
                               onChange={e => changeCurrency(e.target.value)}
                               className="btn-block"
@@ -3830,7 +3884,7 @@ export default function App() {
                           </div>
                           <div className="form-group">
                             <label>Official School Start Time (Punctuality Policy)</label>
-                            <input 
+                            <input aria-label="Official School Start Time (Punctuality Policy)" 
                               type="time"
                               value={settings.schoolStartTime || '08:00'}
                               onChange={e => setSettings({ ...settings, schoolStartTime: e.target.value })}
@@ -3865,22 +3919,24 @@ export default function App() {
                                   <div style={{ position: 'relative' }}>
                                     <input
                                       type="number"
-                                      value={feeConfig[cls] || 0}
+                                      aria-label={`Term fee for ${cls}`}
+                                      value={getTermFee(cls)}
                                       onChange={(e) => setFeeConfig({ ...feeConfig, [cls]: parseInt(e.target.value) || 0 })}
                                       onBlur={() => syncWithBackend('feeConfig', feeConfig)}
                                       style={{ width: '100px', padding: '8px 12px', textAlign: 'right', borderRadius: '10px', border: '1.5px solid var(--border)', fontWeight: 800, fontSize: '14px' }}
                                     />
-                                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '10px', color: 'var(--text-main)' }}>{currencySymbol}</span>
+                                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--text-main)' }}>{currencySymbol}</span>
                                   </div>
                                   <div style={{ position: 'relative' }}>
                                     <input
                                       type="number"
-                                      value={feedingConfig[cls] || 0}
+                                      aria-label={`Feeding fee per day for ${cls}`}
+                                      value={feedingConfig[cls] ?? 5}
                                       onChange={(e) => setFeedingConfig({ ...feedingConfig, [cls]: parseInt(e.target.value) || 0 })}
                                       onBlur={() => syncWithBackend('feedingConfig', feedingConfig)}
                                       style={{ width: '100px', padding: '8px 12px', textAlign: 'right', borderRadius: '10px', border: '1.5px solid var(--accent)', background: 'var(--accent-glow)', color: 'var(--accent)', fontWeight: 800, fontSize: '14px' }}
                                     />
-                                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '10px', color: 'var(--accent)' }}>{currencySymbol}</span>
+                                    <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: 'var(--accent)' }}>{currencySymbol}</span>
                                   </div>
                                 </div>
                               </div>
@@ -3974,7 +4030,7 @@ export default function App() {
                 <div style={{ marginBottom: '24px', filter: 'drop-shadow(0 4px 12px rgba(239,68,68,0.3))' }}><LockKeyhole size={64} aria-hidden="true" /></div>
                 <h1 style={{ color: 'var(--danger)', margin: '0 0 12px', fontSize: '2rem' }}>Access Denied</h1>
                 <p style={{ color: 'var(--text-main)', marginBottom: '8px', maxWidth: '420px', lineHeight: 1.6 }}>
-                  Your account role <strong style={{ color: user?.role === 'ADMIN' ? '#ef4444' : user?.role === 'ACCOUNTANT' ? '#22c55e' : '#a855f7' }}>({user?.role})</strong> does not have permission to view this page.
+                  Your account role <strong style={{ color: 'inherit' }}>({user?.role})</strong> does not have permission to view this page.
                 </p>
                 <p style={{ color: 'var(--text-main)', fontSize: '13px', marginBottom: '28px' }}>Contact your administrator if you believe this is an error.</p>
                 <Link
@@ -3999,24 +4055,24 @@ export default function App() {
                   <div className="card" style={{ marginBottom: '24px', overflow: 'hidden', border: '1px solid var(--border-color)', borderRadius: '16px', padding: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', background: 'linear-gradient(135deg, rgba(139,92,246,0.08) 0%, rgba(139,92,246,0.02) 100%)', borderBottom: '1px solid var(--border-color)' }}>
                       <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, fontSize: '14px', fontWeight: 800, letterSpacing: '-0.01em' }}>
-                        <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--accent)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'white', flexShrink: 0 }}><ShieldCheck size={16} /></span>
+                        <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--accent-fill)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'white', flexShrink: 0 }}><ShieldCheck size={16} /></span>
                         Pending Activations & Recovery Requests
                       </h3>
                       {(() => { const pending=(users||[]).filter(u=>u.password_recovery_requested===true || ['pending','pending_activation'].includes((u.status||'').toLowerCase())); return pending.length>0 ? (
-                        <span style={{ background: '#f97316', color: 'white', padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, letterSpacing: '0.02em', boxShadow: '0 2px 8px rgba(249,115,22,0.3)' }}>
+                        <span style={{ background: 'var(--warning-fill)', color: 'white', padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, letterSpacing: '0.02em', boxShadow: '0 2px 8px rgba(249,115,22,0.3)' }}>
                           {pending.length} pending
                         </span>
                       ) : (
-                        <span style={{ background: 'rgba(34,197,94,0.1)', color: '#16a34a', padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, border: '1px solid rgba(34,197,94,0.2)' }}>All clear</span>
+                        <span style={{ background: 'rgba(34,197,94,0.1)', color: 'var(--success)', padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, border: '1px solid rgba(34,197,94,0.2)' }}>All clear</span>
                       )})()}
                     </div>
 
                     {(() => { const pending=(users||[]).filter(u=>u.password_recovery_requested===true || ['pending','pending_activation'].includes((u.status||'').toLowerCase())); return pending.length===0 ? (
                       <div style={{ textAlign: 'center', padding: '28px 20px', background: 'rgba(34,197,94,0.04)' }}>
                         <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(34,197,94,0.1)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: 10, border: '1px solid rgba(34,197,94,0.15)' }}>
-                          <ShieldCheck size={24} style={{ color: '#16a34a' }} />
+                          <ShieldCheck size={24} style={{ color: 'var(--success)' }} />
                         </div>
-                        <p style={{ fontWeight: 800, fontSize: '14px', color: '#16a34a', margin: 0 }}>All accounts secure</p>
+                        <p style={{ fontWeight: 800, fontSize: '14px', color: 'var(--success)', margin: 0 }}>All accounts secure</p>
                         <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>No pending activations or recovery requests.</p>
                       </div>
                     ) : (
@@ -4024,12 +4080,12 @@ export default function App() {
                         <table className="table" style={{ margin: 0 }}>
                           <thead>
                             <tr style={{ background: 'var(--bg-page)' }}>
-                              <th style={{ fontSize: '10px', letterSpacing: '0.06em', padding: '10px 16px' }}>Name</th>
-                              <th style={{ fontSize: '10px', letterSpacing: '0.06em', padding: '10px 16px' }}>Email</th>
-                              <th style={{ fontSize: '10px', letterSpacing: '0.06em', padding: '10px 16px' }}>Role</th>
-                              <th style={{ fontSize: '10px', letterSpacing: '0.06em', padding: '10px 16px' }}>Class</th>
-                              <th style={{ fontSize: '10px', letterSpacing: '0.06em', padding: '10px 16px' }}>Issue</th>
-                              <th style={{ fontSize: '10px', letterSpacing: '0.06em', padding: '10px 16px', textAlign: 'right' }}>Action</th>
+                              <th style={{ fontSize: '11px', letterSpacing: '0.06em', padding: '10px 16px' }}>Name</th>
+                              <th style={{ fontSize: '11px', letterSpacing: '0.06em', padding: '10px 16px' }}>Email</th>
+                              <th style={{ fontSize: '11px', letterSpacing: '0.06em', padding: '10px 16px' }}>Role</th>
+                              <th style={{ fontSize: '11px', letterSpacing: '0.06em', padding: '10px 16px' }}>Class</th>
+                              <th style={{ fontSize: '11px', letterSpacing: '0.06em', padding: '10px 16px' }}>Issue</th>
+                              <th style={{ fontSize: '11px', letterSpacing: '0.06em', padding: '10px 16px', textAlign: 'right' }}>Action</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -4040,18 +4096,18 @@ export default function App() {
                                 <td style={{ padding: '12px 16px' }}>
                                   <span className="badge" style={{
                                     background: u.role === 'ADMIN' ? 'rgba(239,68,68,0.1)' : u.role === 'ACCOUNTANT' ? 'rgba(34,197,94,0.1)' : 'rgba(168,85,247,0.1)',
-                                    color: u.role === 'ADMIN' ? '#ef4444' : u.role === 'ACCOUNTANT' ? '#16a34a' : '#7c3aed',
-                                    padding: '3px 8px', borderRadius: '6px', fontSize: '10px', fontWeight: 800, letterSpacing: '0.03em', border: `1px solid ${u.role === 'ADMIN' ? 'rgba(239,68,68,0.15)' : u.role === 'ACCOUNTANT' ? 'rgba(34,197,94,0.15)' : 'rgba(168,85,247,0.15)' }`
+                                    color: u.role === 'ADMIN' ? 'var(--danger)' : u.role === 'ACCOUNTANT' ? 'var(--success)' : 'var(--accent)',
+                                    padding: '3px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 800, letterSpacing: '0.03em', border: `1px solid ${u.role === 'ADMIN' ? 'rgba(239,68,68,0.15)' : u.role === 'ACCOUNTANT' ? 'rgba(34,197,94,0.15)' : 'rgba(168,85,247,0.15)' }`
                                   }}>{u.role}</span>
                                 </td>
                                 <td style={{ padding: '12px 16px', fontSize: '12px' }}>{u.assignedClass || '—'}</td>
                                 <td style={{ padding: '12px 16px' }}>
                                   {u.password_recovery_requested === true ? (
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(239,68,68,0.08)', color: '#dc2626', padding: '4px 8px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, border: '1px solid rgba(239,68,68,0.12)' }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(239,68,68,0.08)', color: 'var(--danger)', padding: '4px 8px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, border: '1px solid rgba(239,68,68,0.12)' }}>
                                       <AlertTriangle size={12} /> Recovery
                                     </span>
                                   ) : (
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(249,115,22,0.08)', color: '#ea580c', padding: '4px 8px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, border: '1px solid rgba(249,115,22,0.12)' }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'rgba(249,115,22,0.08)', color: 'var(--warning)', padding: '4px 8px', borderRadius: '20px', fontSize: '11px', fontWeight: 700, border: '1px solid rgba(249,115,22,0.12)' }}>
                                       <Clock3 size={12} /> Pending
                                     </span>
                                   )}
@@ -4065,7 +4121,7 @@ export default function App() {
                                       gap: '6px',
                                       fontSize: '11px',
                                       padding: '7px 12px',
-                                      background: '#16a34a',
+                                      background: 'var(--success-fill)',
                                       border: 'none',
                                       color: 'white',
                                       fontWeight: 700,
@@ -4112,14 +4168,14 @@ export default function App() {
                                 <td>
                                   <span className="badge" style={{
                                     background: u.role === 'ADMIN' ? 'rgba(239,68,68,0.1)' : u.role === 'ACCOUNTANT' ? 'rgba(34,197,94,0.1)' : 'rgba(168,85,247,0.1)',
-                                    color: u.role === 'ADMIN' ? '#ef4444' : u.role === 'ACCOUNTANT' ? '#22c55e' : '#a855f7',
+                                    color: u.role === 'ADMIN' ? 'var(--danger)' : u.role === 'ACCOUNTANT' ? 'var(--success)' : 'var(--accent)',
                                     padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700
                                   }}>{u.role}</span>
                                 </td>
-                                <td>{isPending ? <span className="badge" style={{ background: 'rgba(249,115,22,0.1)', color: '#f97316', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}><Clock3 size={11} style={{ marginRight: 4 }} />Pending</span> : <span className="badge" style={{ background: 'rgba(34,197,94,0.1)', color: '#22c55e', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>Active</span>}</td>
+                                <td>{isPending ? <span className="badge" style={{ background: 'rgba(249,115,22,0.1)', color: 'var(--warning)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}><Clock3 size={11} style={{ marginRight: 4 }} />Pending</span> : <span className="badge" style={{ background: 'rgba(34,197,94,0.1)', color: 'var(--success)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>Active</span>}</td>
                                 <td style={{ textAlign: 'right', display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
                                   {isPending && (
-                                    <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '4px 8px', background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.3)', fontWeight: 700 }} onClick={() => handleActivateUser(u)}><ShieldCheck size={12} /> Activate</button>
+                                    <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '4px 8px', background: 'rgba(34,197,94,0.1)', color: 'var(--success)', border: '1px solid rgba(34,197,94,0.3)', fontWeight: 700 }} onClick={() => handleActivateUser(u)}><ShieldCheck size={12} /> Activate</button>
                                   )}
                                   {u.email !== 'admin@school.com' && u.email !== user.email && (
                                     <button className="btn btn-icon btn-secondary" aria-label={`Remove user ${u.name}`} style={{ color: 'var(--danger)' }} onClick={() => {
@@ -4159,7 +4215,7 @@ export default function App() {
                                 </td>
                                 <td>
                                   <div style={{ fontWeight: 600 }}>{log.name}</div>
-                                  <div style={{ fontSize: '10px', color: 'var(--text-main)' }}>{log.email}</div>
+                                  <div style={{ fontSize: '11px', color: 'var(--text-main)' }}>{log.email}</div>
                                 </td>
                                 <td style={{ fontSize: '11px', color: 'var(--text-main)' }}>{log.time}</td>
                               </tr>
@@ -4266,10 +4322,10 @@ export default function App() {
                 </div>
 
                 <div style={{ width: '100%', padding: '12px', background: 'var(--accent-glow)', borderRadius: '12px', border: '1.5px solid var(--accent)', marginTop: '4px' }}>
-                  <label style={{ fontWeight: 900, color: 'var(--primary)', fontSize: '10px', textTransform: 'uppercase', marginBottom: '8px', display: 'block' }}>Fee Adjustments</label>
+                  <label style={{ fontWeight: 900, color: 'var(--primary)', fontSize: '11px', textTransform: 'uppercase', marginBottom: '8px', display: 'block' }}>Fee Adjustments</label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label htmlFor="student-discount-type" style={{ fontSize: '10px', color: 'var(--text-main)' }}>Discount</label>
+                      <label htmlFor="student-discount-type" style={{ fontSize: '11px', color: 'var(--text-main)' }}>Discount</label>
                       <select id="student-discount-type" name="discountType" defaultValue={editingStudent?.discountType || 'none'} style={{ padding: '8px', fontSize: '12px' }}>
                         <option value="none">None</option>
                         <option value="partial">Partial</option>
@@ -4277,11 +4333,11 @@ export default function App() {
                       </select>
                     </div>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label htmlFor="student-discount-value" style={{ fontSize: '10px', color: 'var(--text-main)' }}>Discount Amount</label>
+                      <label htmlFor="student-discount-value" style={{ fontSize: '11px', color: 'var(--text-main)' }}>Discount Amount</label>
                       <input id="student-discount-value" type="number" name="discountValue" min="0" step="0.01" defaultValue={editingStudent?.discountValue || 0} style={{ padding: '8px', fontSize: '12px' }} />
                     </div>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label htmlFor="student-prev-arrears" style={{ fontSize: '10px', color: 'var(--text-main)' }}>Prev Arrears</label>
+                      <label htmlFor="student-prev-arrears" style={{ fontSize: '11px', color: 'var(--text-main)' }}>Prev Arrears</label>
                       <input id="student-prev-arrears" type="number" name="prevArrears" defaultValue={editingStudent?.prevArrears || 0} step="0.01" style={{ padding: '8px', fontSize: '12px' }} />
                     </div>
                   </div>
@@ -4436,6 +4492,20 @@ export default function App() {
       />
       }
 
+      {showPasswordModal && (
+        <ChangePasswordModal
+          backendUrl={CONFIG.backendUrl}
+          token={token}
+          onClose={() => setShowPasswordModal(false)}
+          onChanged={newToken => {
+            localStorage.setItem('erp_token', newToken);
+            setToken(newToken);
+            setShowPasswordModal(false);
+            feedback.toast.success('Password changed. Any other devices have been signed out.');
+          }}
+        />
+      )}
+
       {showReminderModal && (
         <div className="modal" role="presentation">
           <div className="modal-content card" role="dialog" aria-modal="true" aria-labelledby="reminder-modal-title" style={{ maxWidth: '500px', width: '95%' }}>
@@ -4558,11 +4628,11 @@ export default function App() {
                   </tr>
                   <tr style={{ borderBottom: '1px solid #eee' }}>
                     <td style={{ padding: '12px 10px', fontSize: '14px' }}>Amount Paid</td>
-                    <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '18px', fontWeight: 800, color: '#10b981' }}>{currencySymbol} {convertAmount(activeReceipt.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '18px', fontWeight: 800, color: 'var(--success)' }}>{currencySymbol} {convertAmount(activeReceipt.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                   </tr>
                   <tr style={{ borderBottom: '1px solid #eee', background: 'rgba(239, 68, 68, 0.05)' }}>
-                    <td style={{ padding: '12px 10px', fontSize: '15px', fontWeight: 900, color: '#ef4444' }}>OUTSTANDING BALANCE</td>
-                    <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '18px', fontWeight: 900, color: '#ef4444' }}>{currencySymbol} {convertAmount(activeReceipt.balance).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 10px', fontSize: '15px', fontWeight: 900, color: 'var(--danger)' }}>OUTSTANDING BALANCE</td>
+                    <td style={{ padding: '12px 10px', textAlign: 'right', fontSize: '18px', fontWeight: 900, color: 'var(--danger)' }}>{currencySymbol} {convertAmount(activeReceipt.balance).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                   </tr>
                   <tr style={{ borderBottom: '1px solid #eee' }}>
                     <td style={{ padding: '12px 10px', fontSize: '14px' }}>Payment Method</td>
@@ -4572,7 +4642,7 @@ export default function App() {
               </table>
 
               <div style={{ marginTop: '30px', textAlign: 'center' }}>
-                <div style={{ fontSize: '10px', fontStyle: 'italic', color: 'var(--text-main)' }}>
+                <div style={{ fontSize: '11px', fontStyle: 'italic', color: 'var(--text-main)' }}>
                   "Thank you for your prompt payment. Keep this receipt for your records."
                 </div>
               </div>
@@ -4675,14 +4745,14 @@ export default function App() {
 
             <div className="modal-actions mt-2">
               <button className="btn btn-secondary" onClick={() => { setShowDeletionModal(false); setUserToDelete(null); }}>Cancel</button>
-              <button className="btn btn-primary" style={{ background: 'var(--danger)', borderColor: 'var(--danger)', flex: 1 }} onClick={async () => {
+              <button className="btn btn-primary" style={{ background: 'var(--danger-fill)', borderColor: 'var(--danger)', flex: 1 }} onClick={async () => {
                 setIsLoading(true);
                 const success = await syncWithBackend('users', null, 'delete', userToDelete.email);
                 if (success) {
                   setUsers(prev => prev.filter(usr => usr.email !== userToDelete.email));
-                  alert("User removed successfully.");
+                  feedback.toast.success("User removed.");
                 } else {
-                  alert("Failed to remove user. Access denied.");
+                  feedback.toast.error("The user could not be removed.");
                 }
                 setIsLoading(false);
                 setShowDeletionModal(false);
@@ -4845,7 +4915,7 @@ function PaymentModal({ onClose, onSave, students, currency, payments, calculate
 
           <div className='flex gap-3' style={{ marginTop: '12px' }}>
             <button type='button' className='btn btn-secondary' onClick={onClose} style={{ flex: 1, height: '48px', borderRadius: '12px' }}>Cancel</button>
-            <button type='submit' className='btn btn-primary' disabled={!isPaymentValid} style={{ flex: 2, height: '48px', borderRadius: '12px', background: 'var(--accent)' }}>
+            <button type='submit' className='btn btn-primary' disabled={!isPaymentValid} style={{ flex: 2, height: '48px', borderRadius: '12px', background: 'var(--accent-fill)' }}>
               Submit & Generate Receipt
             </button>
           </div>

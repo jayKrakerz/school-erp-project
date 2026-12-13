@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Save, Printer, ArrowLeft, FileText, RotateCcw, RefreshCcw, Plus, Trash, CheckCircle, ImagePlus } from 'lucide-react';
 import EditableTable, { initTableData } from './EditableTable';
+import { useFeedback } from '../context/FeedbackContext';
 
 const PRESCHOOL_I_SUBJECTS = [
   'COGNITIVE SKILLS',
@@ -184,6 +185,17 @@ export default function ReportEditor({
   schoolInfo = {},
   onUpdateSettings = () => { }
 }) {
+  const feedback = useFeedback();
+
+  // Contact details come from Settings. True Star's were once built in, so it keeps them as a fallback.
+  const isTrueStar = /TRUE ?STAR/i.test(schoolInfo?.schoolName || '');
+  const contactEmail = schoolInfo?.email || (isTrueStar ? 'truestarmontessori@gmail.com' : '');
+  const contactPhone = schoolInfo?.phone || (isTrueStar ? '0303961308, 0242734149, 0245 193 791' : '');
+  const momoLine = (trueStarNumber) => {
+    const number = schoolInfo?.momoNumber || (isTrueStar ? trueStarNumber : '');
+    return `4. PAYMENT CAN BE MADE IN PERSON${number ? ` OR VIA OUR MOMO ACCOUNT: ${number}` : ''}`;
+  };
+
   // Determine department
   const studentClass = (student?.class || '').toUpperCase();
   const dept = isTemplateMode ? targetDepartment : (Object.keys(departments || {}).find(d => (departments[d] || []).includes(studentClass)) || 'LOWER PRIMARY');
@@ -207,6 +219,7 @@ export default function ReportEditor({
     if (url.startsWith('http')) return url;
     // For relative paths, prefix with backend URL if it exists
     const base = backendUrl ? backendUrl.replace('/api', '').replace('/data', '') : '';
+    if (url.startsWith('/uploads/files/')) return base + url; // named by content, so always current
     return base + url + `?t=${cacheBuster}`;
   };
 
@@ -551,8 +564,8 @@ export default function ReportEditor({
   }, [student, meta]);
 
 
-  const removeSubject = (subj) => {
-    if (window.confirm(`Remove ${subj}?`)) {
+  const removeSubject = async (subj) => {
+    if (await feedback.confirm({ title: 'Remove subject?', message: `Remove ${subj} from this report?`, confirmLabel: 'Remove' })) {
       const newList = (localSubjects || []).filter(s => s !== subj);
       setLocalSubjects(newList);
 
@@ -1282,7 +1295,7 @@ export default function ReportEditor({
           <div className="flex items-center gap-4 mb-8 p-4 bg-gray-50 rounded-xl border border-dashed">
             <img src="/logo.png" style={{ height: '60px' }} alt="Logo" />
             <div>
-              <h2 className="m-0 text-xl font-semibold uppercase">{settings?.schoolName || 'TRUE STAR MONTESSORI SCHOOL'}</h2>
+              <h2 className="m-0 text-xl font-semibold uppercase">{settings?.schoolName || (schoolInfo?.schoolName || 'School')}</h2>
               <div className="badge badge-primary uppercase">{dept} DEPARTMENT</div>
             </div>
           </div>
@@ -1635,7 +1648,7 @@ export default function ReportEditor({
               {isTemplateMode ? (
                 <span style={{ color: 'var(--accent)' }}>EDITING {dept} TEMPLATE</span>
               ) : (
-                <>TSA REPORT: <span style={{ color: themeColor }}>{student?.name}</span></>
+                <>REPORT: <span style={{ color: themeColor }}>{student?.name}</span></>
               )}
             </h1>
             <div className="flex items-center gap-2">
@@ -1674,7 +1687,7 @@ export default function ReportEditor({
                       <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolName || schoolInfo?.schoolName || branding?.schoolName || 'YOUR INSTITUTION NAME'} onChange={e => setLocalSettings({ ...localSettings, schoolName: e.target.value })} />
                     </h1>
                     <p style={{ fontSize: '11px', fontWeight: 400, margin: '0 0 5px 0', color: '#000' }}>
-                      <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolContactInfo || 'Email address: truestarmontessorischool2@gmail.com     Tel: 0303958308, 0242734149, 0549783366'} onChange={e => setLocalSettings({ ...localSettings, schoolContactInfo: e.target.value })} />
+                      <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.schoolContactInfo || (isTrueStar && !schoolInfo?.email && !schoolInfo?.phone ? 'Email address: truestarmontessorischool2@gmail.com     Tel: 0303958308, 0242734149, 0549783366' : [contactEmail && `Email address: ${contactEmail}`, contactPhone && `Tel: ${contactPhone}`].filter(Boolean).join('     '))} onChange={e => setLocalSettings({ ...localSettings, schoolContactInfo: e.target.value })} />
                     </p>
                     <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0, textDecoration: 'underline' }}>
                       <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit' }} value={localSettings?.jhsReportTitle || 'JUNIOR HIGH SCHOOL DEPARTMENT TERMINAL REPORT EDITABLE'} onChange={e => setLocalSettings({ ...localSettings, jhsReportTitle: e.target.value })} />
@@ -1921,12 +1934,12 @@ export default function ReportEditor({
                   <p>1. FULL OR HALF (50%) OF THE SCHOOL FEES MUST BE PAID WITHIN THE FIRST WEEK OF RE-OPENING.</p>
                   <p>2. THE BALANCE OF THE SCHOOL FEES SHOULD BE SETTLED AFTER MID-TERMS.</p>
                   <p>3. ALL OUTSTANDING BILLS (ARREARS) SHOULD BE PAID BEFORE SCHOOL RE-OPENS.</p>
-                  <p>4. PAYMENT CAN BE MADE IN PERSON OR VIA OUR MOMO ACCOUNT: 0597415834</p>
+                  <p>{momoLine('0597415834')}</p>
                 </div>
 
                 {/* Footer */}
                 <div style={{ position: 'absolute', bottom: '5mm', left: '15mm', textAlign: 'left', fontSize: '10px', fontWeight: 600, color: '#000', opacity: 0.8 }}>
-                  <span>{localSettings?.schoolName || 'TRUE STAR MONTESSORI SCHOOL'} © {academicYear} - {term}</span>
+                  <span>{localSettings?.schoolName || (schoolInfo?.schoolName || 'School')} © {academicYear} - {term}</span>
                 </div>
               </div>
             </div>
@@ -2103,7 +2116,7 @@ export default function ReportEditor({
                     <div>1. FULL OR HALF (50%) OF THE SCHOOL FEES MUST BE PAID WITHIN THE FIRST WEEK OF RE-OPENING.</div>
                     <div>2. THE BALANCE OF THE SCHOOL FEES SHOULD BE SETTLED AFTER MID-TERMS.</div>
                     <div>3. ALL OUTSTANDING BILLS (ARREARS) SHOULD BE PAID BEFORE SCHOOL RE-OPENS.</div>
-                    <div>4. PAYMENT CAN BE MADE IN PERSON OR VIA OUR MOMO ACCOUNT: 0597415824</div>
+                    <div>{momoLine('0597415824')}</div>
                   </div>
 
 
@@ -2151,13 +2164,13 @@ export default function ReportEditor({
                     </div>
                     <div style={{ flex: 1, textAlign: 'center', paddingRight: '10px' }}>
                       <div style={{ fontSize: '16px', fontWeight: 700, color: '#000', lineHeight: 1, textTransform: 'uppercase' }}>
-                        <textarea style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', fontFamily: 'inherit', resize: 'none', outline: 'none', overflow: 'hidden', padding: 0, margin: 0 }} value={localSettings?.schoolName || 'TRUE STAR MONTESSORI SCHOOL'} onChange={e => setLocalSettings({ ...localSettings, schoolName: e.target.value })} rows={1}></textarea>
+                        <textarea style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', fontFamily: 'inherit', resize: 'none', outline: 'none', overflow: 'hidden', padding: 0, margin: 0 }} value={localSettings?.schoolName || (schoolInfo?.schoolName || 'School')} onChange={e => setLocalSettings({ ...localSettings, schoolName: e.target.value })} rows={1}></textarea>
                       </div>
                       <div style={{ fontSize: '11px', color: '#000', lineHeight: 1 }}>
-                        Email: <input style={{ border: 'none', background: 'transparent', color: '#0066cc', textDecoration: 'underline', width: '160px', fontSize: 'inherit', padding: 0 }} value={localSettings?.email || 'truestarmontessori@gmail.com'} onChange={e => setLocalSettings({ ...localSettings, email: e.target.value })} />
+                        {(localSettings?.email || contactEmail) && <>Email: <input style={{ border: 'none', background: 'transparent', color: '#0066cc', textDecoration: 'underline', width: '160px', fontSize: 'inherit', padding: 0 }} value={localSettings?.email || contactEmail} onChange={e => setLocalSettings({ ...localSettings, email: e.target.value })} /></>}
                       </div>
                       <div style={{ fontSize: '10px', fontWeight: 600, color: '#000', marginTop: '1px', lineHeight: 1 }}>
-                        TEL: 0303961308, 0242734149, 0245 193 791
+                        {contactPhone && `TEL: ${contactPhone}`}
                       </div>
                       <div style={{ fontSize: '12px', fontWeight: 700, marginTop: '2px', color: accentColor, textTransform: 'uppercase', lineHeight: 1 }}>
                         <input style={{ border: 'none', background: 'transparent', width: '100%', textAlign: 'center', fontSize: 'inherit', fontWeight: 'inherit', padding: 0 }} value={localSettings?.departmentName || 'PRE SCHOOL DEPARTMENT'} onChange={e => setLocalSettings({ ...localSettings, departmentName: e.target.value })} />
@@ -2320,7 +2333,7 @@ export default function ReportEditor({
                                       <tr key={itemIdx} style={{ fontWeight: 400, background: '#f6def6' }}>
                                         <td style={{ padding: '6px', textAlign: 'left', borderRight: `1px solid ${accentColor}`, borderTop: `1px solid ${accentColor}`, lineHeight: '1.2' }}>{item}</td>
                                         {[1, 2, 3].map((val, vIdx) => (
-                                          <td key={val} onClick={() => setScore(item, 'classScore', val.toString())} style={{ width: '30px', borderRight: vIdx === 2 ? 'none' : `1px solid ${accentColor}`, borderTop: `1px solid ${accentColor}`, textAlign: 'center', cursor: 'pointer', color: accentColor, fontWeight: 600 }}>
+                                          <td key={val} role="button" tabIndex={0} aria-pressed={score.classScore === val.toString()} aria-label={`${item}: ${val}`} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setScore(item, 'classScore', val.toString()); } }} onClick={() => setScore(item, 'classScore', val.toString())} style={{ width: '30px', borderRight: vIdx === 2 ? 'none' : `1px solid ${accentColor}`, borderTop: `1px solid ${accentColor}`, textAlign: 'center', cursor: 'pointer', color: accentColor, fontWeight: 600 }}>
                                             {score.classScore === val.toString() ? <CheckCircle size={14} role="img" aria-label="Selected" style={{ margin: '0 auto' }} /> : ''}
                                           </td>
                                         ))}
@@ -2416,12 +2429,12 @@ export default function ReportEditor({
 
               {isPreschool1 ? (
                 <div style={{ position: 'absolute', bottom: '5mm', left: 0, width: '100%', display: 'flex', padding: '0 15mm' }}>
-                  <div style={{ flex: 1, textAlign: 'left', fontSize: '10px', fontWeight: 600, opacity: 0.8 }}>{localSettings?.schoolName || 'TRUE STAR MONTESSORI SCHOOL'} © {academicYear} - {term}</div>
+                  <div style={{ flex: 1, textAlign: 'left', fontSize: '10px', fontWeight: 600, opacity: 0.8 }}>{localSettings?.schoolName || (schoolInfo?.schoolName || 'School')} © {academicYear} - {term}</div>
                   <div style={{ width: '60px' }}></div>
                   <div style={{ flex: 1, textAlign: 'left', fontSize: '10px', fontWeight: 600, opacity: 0.8 }}></div>
                 </div>
               ) : (
-                <div style={{ position: 'absolute', bottom: '5mm', left: '15mm', textAlign: 'left', fontSize: '10px', fontWeight: 600, opacity: 0.8 }}>{localSettings?.schoolName || 'TRUE STAR MONTESSORI SCHOOL'} © {academicYear} - {term}</div>
+                <div style={{ position: 'absolute', bottom: '5mm', left: '15mm', textAlign: 'left', fontSize: '10px', fontWeight: 600, opacity: 0.8 }}>{localSettings?.schoolName || (schoolInfo?.schoolName || 'School')} © {academicYear} - {term}</div>
               )}
             </div>
           )}

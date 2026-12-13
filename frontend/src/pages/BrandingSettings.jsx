@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Palette, Globe, Image as ImageIcon, Save, RotateCcw, Eye, X, CheckCircle, Monitor, Smartphone, LogIn, Upload } from 'lucide-react';
 import { useBranding } from '../context/BrandingContext';
+import { useFeedback } from '../context/FeedbackContext';
 
 const PRESETS = [
   { name: 'Indigo Pro',  primary: '#6366f1', accent: '#10b981' },
@@ -31,6 +32,7 @@ const luminance = (hex) => {
 const contrast = (a, b) => { const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (light + .05) / (dark + .05); };
 
 export default function BrandingSettings({ syncWithBackend }) {
+  const { toast } = useFeedback();
   const { branding, setBranding } = useBranding();
   const [form, setForm] = useState({ ...branding, logoUrl: branding.logoUrl || '' });
   const [isSaving, setIsSaving] = useState(false);
@@ -47,15 +49,15 @@ export default function BrandingSettings({ syncWithBackend }) {
 
   const handleImageUpload = (key, file) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) return alert('Select an image file.');
-    if (file.size > 2 * 1024 * 1024) return alert('Image must be 2 MB or smaller.');
+    if (!file.type.startsWith('image/')) return toast.error('Select an image file.');
+    if (file.size > 2 * 1024 * 1024) return toast.error('Image must be 2 MB or smaller.');
     const reader = new FileReader();
     reader.onload = e => set(key, e.target.result);
     reader.readAsDataURL(file);
   };
 
   const handleSave = async () => {
-    if (!contrastValid) return alert('Brand colors must reach WCAG AA contrast (4.5:1) against white text.');
+    if (!contrastValid) return toast.error('Brand colors must reach WCAG AA contrast (4.5:1) against white text.');
     setIsSaving(true);
     try {
       if (!syncWithBackend) throw new Error('Branding publishing is not connected to the backend.');
@@ -68,11 +70,11 @@ export default function BrandingSettings({ syncWithBackend }) {
       if (form.primaryColor) root.style.setProperty('--primary', form.primaryColor);
       if (form.accentColor)  root.style.setProperty('--accent', form.accentColor);
       if (form.metaTitle)    document.title = form.metaTitle;
-      if (result === 'queued') alert('Branding saved locally and queued for synchronization.');
+      if (result === 'queued') toast.info('Branding saved locally and queued for synchronization.');
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (error) {
-      alert(error.message || 'Failed to save branding.');
+      toast.error(error.message || 'Failed to save branding.');
     } finally {
       setIsSaving(false);
     }
@@ -81,7 +83,7 @@ export default function BrandingSettings({ syncWithBackend }) {
   const handleReset = () => {
     const defaults = {
       primaryColor: '#8b5cf6', accentColor: '#10b981',
-      customDomain: '', metaTitle: branding.schoolName || 'True Star ERP',
+      customDomain: '', metaTitle: branding.schoolName || 'School ERP',
       metaDescription: '', faviconUrl: '', logoUrl: '', slogan: ''
     };
     setForm(defaults);
@@ -102,7 +104,7 @@ export default function BrandingSettings({ syncWithBackend }) {
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {saved && (
-            <span style={{ fontSize: 12, fontWeight: 800, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: '6px 14px', borderRadius: 20, border: '1.5px solid rgba(16,185,129,0.2)' }}>
+            <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--success)', background: 'rgba(16,185,129,0.1)', padding: '6px 14px', borderRadius: 20, border: '1.5px solid rgba(16,185,129,0.2)' }}>
               <CheckCircle size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} /> Published!
             </span>
           )}
@@ -199,7 +201,7 @@ export default function BrandingSettings({ syncWithBackend }) {
 
           {/* Live Preview Buttons */}
           <div style={{ padding: 16, background: 'var(--bg-page)', borderRadius: 14, border: '1.5px dashed var(--border-color)', marginTop: 8 }}>
-            <p style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
+            <p style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
               <Eye size={11} style={{ display: 'inline', marginRight: 4 }} /> LIVE PREVIEW
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

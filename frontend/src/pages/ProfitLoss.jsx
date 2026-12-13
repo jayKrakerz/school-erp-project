@@ -184,8 +184,8 @@ export default function ProfitLoss({
                 <div className="card" style={{ padding: '24px' }}>
                     <h3>Revenue vs Expenditure Breakdown</h3>
                     <div style={{ marginTop: '20px', height: '30px', background: 'var(--bg-page)', borderRadius: '15px', overflow: 'hidden', display: 'flex' }}>
-                        <div style={{ width: `${(totalRevenue / ((totalRevenue + totalExpenses) || 1)) * 100}%`, background: 'var(--success)', height: '100%' }} />
-                        <div style={{ width: `${(totalExpenses / ((totalRevenue + totalExpenses) || 1)) * 100}%`, background: 'var(--danger)', height: '100%' }} />
+                        <div style={{ width: `${(totalRevenue / ((totalRevenue + totalExpenses) || 1)) * 100}%`, background: 'var(--success-fill)', height: '100%' }} />
+                        <div style={{ width: `${(totalExpenses / ((totalRevenue + totalExpenses) || 1)) * 100}%`, background: 'var(--danger-fill)', height: '100%' }} />
                     </div>
                     <div className="flex-between mt-2" style={{ fontSize: '13px', fontWeight: 600 }}>
                         <span style={{ color: 'var(--success)' }}>Revenue: {Math.round((totalRevenue / ((totalRevenue + totalExpenses) || 1)) * 100) || 0}%</span>

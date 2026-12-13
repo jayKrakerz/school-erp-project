@@ -1,10 +1,13 @@
+import base64
 import http.client
+import io
 import json
 import os
 import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 
 
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -17,6 +20,9 @@ class ServerFoundationTests(unittest.TestCase):
         self.tempdir = tempfile.TemporaryDirectory()
         self.old_data_file = server.DATA_FILE
         server.DATA_FILE = os.path.join(self.tempdir.name, 'data.json')
+        self.old_uploads_dir = server.UPLOADS_DIR
+        server.UPLOADS_DIR = os.path.join(self.tempdir.name, 'uploads')
+        server.RATE_LIMIT_BUCKETS.clear()
         self.users = [
             {'uuid': 'admin-a', 'email': 'admin-a@test', 'password': 'x', 'role': 'ADMIN', 'status': 'active', 'schoolId': 'a'},
             {'uuid': 'admin-b', 'email': 'admin-b@test', 'password': 'x', 'role': 'ADMIN', 'status': 'active', 'schoolId': 'b'},
@@ -34,7 +40,7 @@ class ServerFoundationTests(unittest.TestCase):
         with open(server.DATA_FILE, 'w', encoding='utf-8') as handle:
             json.dump(initial, handle)
         server._DATA_CACHE = None
-        server._DATA_TIMESTAMP = 0
+        server._DATA_STAMP = None
         server.run_startup_migration()
         self.httpd = server.ThreadedHTTPServer(('127.0.0.1', 0), server.APIHandler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -55,8 +61,9 @@ class ServerFoundationTests(unittest.TestCase):
         self.httpd.server_close()
         self.thread.join(timeout=2)
         server.DATA_FILE = self.old_data_file
+        server.UPLOADS_DIR = self.old_uploads_dir
         server._DATA_CACHE = None
-        server._DATA_TIMESTAMP = 0
+        server._DATA_STAMP = None
         self.tempdir.cleanup()
 
     def request(self, method, path, body=None, tenant='a', token=None, headers=None):
@@ -267,13 +274,17 @@ class ServerFoundationTests(unittest.TestCase):
         self.assertFalse(next(u for u in server.load_data()['users'] if u['uuid'] == 'admin-a').get('password_recovery_requested', False))
 
         links = []
+        self.assertEqual(self.request('POST', '/api/auth/request-password-reset', {'email': 'admin-a@test'}, token=False)[0], 503)
         original_sender = server.send_reset_email
+        original_configured = server.email_configured
+        server.email_configured = lambda: True
         server.send_reset_email = lambda email, link: links.append(link)
         try:
             status, _ = self.request('POST', '/api/auth/request-password-reset', {'email': 'admin-a@test'}, token=False,
                                      headers={'Origin': 'https://attacker.invalid', 'Referer': 'https://attacker.invalid/x'})
         finally:
             server.send_reset_email = original_sender
+            server.email_configured = original_configured
         self.assertEqual(status, 200)
         self.assertTrue(links)
         self.assertNotIn('attacker.invalid', links[0])
@@ -324,6 +335,86 @@ class ServerFoundationTests(unittest.TestCase):
         self.assertEqual(self.request('GET', '/api/transport/routes', token=teacher_token)[0], 403)
         self.assertEqual(self.request('POST', '/api/send-sms', {'phone': '1', 'message': 'x'}, token=teacher_token)[0], 403)
 
+
+    def test_polling_only_sends_what_changed(self):
+        def poll(version='', hashes=None, token=None):
+            status, body = self.request('GET', '/api/data', token=token, headers={
+                'X-Data-Version': version, 'X-Data-Hashes': json.dumps(hashes or {})})
+            self.assertEqual(status, 200)
+            return body
+        first = poll()
+        self.assertIn('students', first['changed'])
+        self.assertTrue(poll(first['version'], first['hashes'])['unchanged'])
+        self.request('POST', '/api/data/students/add', {'id': 's1', 'name': 'New'})
+        second = poll(first['version'], first['hashes'])
+        self.assertEqual([s['id'] for s in second['changed']['students']], ['s1'])
+        self.assertNotIn('payments', second['changed'])
+        # A version is personal: another user's token never gets "unchanged" from it.
+        other = poll(second['version'], second['hashes'], token=self.tokens['b'])
+        self.assertNotIn('unchanged', other)
+        self.assertEqual(other['changed']['students'], [])
+
+    def test_embedded_files_are_stored_once_and_served(self):
+        content = b'\x89PNG' + b'x' * 3000
+        url = 'data:image/png;base64,' + base64.b64encode(content).decode()
+        for sid in ('p1', 'p2'):
+            self.request('POST', '/api/data/students/add', {'id': sid, 'name': sid, 'photoUrl': url})
+        photos = {s['photoUrl'] for s in server.load_data()['students']}
+        self.assertEqual(len(photos), 1)
+        stored = photos.pop()
+        self.assertTrue(stored.startswith('/uploads/files/'))
+        self.assertEqual(len(os.listdir(os.path.join(server.UPLOADS_DIR, 'files'))), 1)
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        connection.request('GET', stored)
+        self.assertEqual(connection.getresponse().read(), content)
+        connection.close()
+
+    def test_backup_is_admin_only_and_scoped(self):
+        self.request('POST', '/api/data/students/add', {'id': 'mine', 'name': 'Mine'})
+        self.request('POST', '/api/data/students/add', {'id': 'theirs', 'name': 'Theirs'}, tenant='b')
+        def backup(token):
+            connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            connection.request('GET', '/api/backup', headers={'Authorization': 'Bearer ' + token})
+            response = connection.getresponse(); raw = response.read(); connection.close()
+            return response.status, raw
+        self.assertEqual(backup(self.tokens['teacher-a'])[0], 403)
+        status, raw = backup(self.tokens['a'])
+        self.assertEqual(status, 200)
+        saved = json.loads(zipfile.ZipFile(io.BytesIO(raw)).read('data.json'))
+        self.assertEqual([s['id'] for s in saved['students']], ['mine'])
+        self.assertEqual(list(saved['schools']), ['a'])
+        self.assertTrue(all('password' not in u for u in saved['users']))
+        self.assertEqual(len(os.listdir(os.path.join(self.tempdir.name, 'backups'))), 1)
+
+    def test_change_password_and_public_limits(self):
+        change = lambda current, new, token=None: self.request(
+            'POST', '/api/auth/change-password', {'currentPassword': current, 'newPassword': new}, token=token)
+        self.assertEqual(change('wrong', 'new-password1')[0], 403)
+        self.assertEqual(change('x', 'short')[0], 400)
+        status, body = change('x', 'new-password1')
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request('GET', '/api/data')[0], 401)
+        self.assertEqual(self.request('GET', '/api/data', token=body['token'])[0], 200)
+        self.assertEqual(self.request('POST', '/api/auth/login', {'email': 'x' * 70000}, token=False)[0], 413)
+        self.assertEqual(self.request('POST', '/api/data/students/add', {'photoUrl': 'x' * 2000000}, token='expired.token')[0], 401)
+        self.assertEqual(self.request('GET', '/api/activity-log', token=self.tokens['teacher-a'])[0], 403)
+        self.assertEqual(self.request('GET', '/api/health', token=False)[0], 200)
+        self.assertEqual(self.request('GET', '/api/nothing', token=False)[0], 404)
+        self.assertEqual(server.DEFAULT_DATA['users'], [])
+
+    def test_text_is_stored_as_typed_and_old_escaping_is_undone(self):
+        name = "Ama O'Brien & Sons <b>"
+        self.request('POST', '/api/data/students/add', {'id': 'q1', 'name': name})
+        for _ in range(2):
+            stored = next(s for s in server.load_data()['students'] if s['id'] == 'q1')
+            self.assertEqual(stored['name'], name)
+            self.request('POST', '/api/data/students/update/q1', stored)
+        old = {'_schema': {'version': 2}, 'students': [{'name': 'O&amp;amp;#x27;Brien'}],
+               'users': [{'email': 'x', 'password': server.hash_password('p&amp;ssword1')}]}
+        server.initialize_schema(old)
+        self.assertEqual(old['students'][0]['name'], "O'Brien")
+        self.assertTrue(server.verify_password('p&ssword1', old['users'][0]))
+        self.assertFalse(server.verify_password('wrong&word', old['users'][0]))
 
     def test_teacher_attendance_is_limited_to_own_class(self):
         data = server.load_data()

@@ -26,63 +26,75 @@ python3 -m unittest backend.tests.server_foundation_tests
 npm run build
 ```
 
-## Production Configuration
+## Production: PythonAnywhere
 
-Configure production values in the hosting providers, not in this repository.
-No secret values are required at frontend build time.
+One web app serves both the API and the built frontend. Data lives on its disk:
 
-- `VITE_BACKEND_URL`: leave unset on Vercel. The frontend then calls relative
-  `/api` URLs, which `vercel.json` proxies (with `/uploads`) to PythonAnywhere.
-  If the backend moves, change the host in `vercel.json` and `scripts/vercel-build.sh`.
-- `PASSWORD_RESET_BASE_URL`: backend variable; the public frontend URL used in
-  password reset emails.
-- `SESSION_SECRET`: required backend secret for stable signed sessions.
-- `ALLOWED_DOMAINS` and `ALLOWED_ORIGINS`: production host and frontend origin.
-- `PORT`: assigned by process-based hosts. Local scripts set it to `8081`.
-- SMS and SMTP variables are optional and only needed for those integrations.
+- `~/backend/data.json`: all records
+- `~/backend/uploads/`: logos, photos, signatures and documents
+- `~/backend/backups/auto-YYYYMMDD.json`: a copy of `data.json` from before each
+  day's first change, last 7 kept
+- `~/.env`: settings
 
-Back up persistent data before deployment:
+### First deployment
 
-```bash
-python3 backend/backup.py
-```
+1. Create a PythonAnywhere account, then Account > API token > Create token.
+2. Put these in `.env` in this folder (it is git-ignored):
 
-## Continuous Integration
+   ```
+   PA_USERNAME=your-username
+   PA_API_TOKEN=your-token
+   SUPERADMIN_PRIMARY_EMAIL=you@example.com
+   SUPERADMIN_DEFAULT_PASSWORD=a-long-password
+   ```
 
-Pull requests and pushes to `main` perform deterministic `npm ci` installation,
-build the root frontend, compile and import `backend/server.py`, and run
-`backend.tests.server_foundation_tests`. Every check is blocking.
+   EU accounts also need `PA_API_HOST=eu.pythonanywhere.com`.
+3. Run `./deploy-prod.sh`. It builds the app, creates the web app, writes the
+   server's `.env` with a generated `SESSION_SECRET`, uploads everything, and
+   fails unless `/api/health` answers.
+4. Sign in as the super-admin and change the password from the sidebar.
 
-Pushes to `main` then:
+Later deployments are the same command. They never touch data, uploads or the
+server's `.env`.
 
-1. Upload `backend/server.py` and install `backend/wsgi.py` as the
-   PythonAnywhere WSGI entrypoint, then reload the web app.
-2. Build and deploy the root Vercel project using its production environment.
-3. Verify that the PythonAnywhere login endpoint returns the expected response.
+### Automatic deployment
 
-The workflow uses the existing `PA_USERNAME`, `PA_API_TOKEN`, `VERCEL_TOKEN`,
-`VERCEL_ORG_ID`, and `VERCEL_PROJECT_ID` GitHub secrets. It does not provide or
-generate application secrets.
+Add `PA_USERNAME`, `PA_API_TOKEN` and (first time) `SUPERADMIN_DEFAULT_PASSWORD`
+as GitHub Actions secrets. Every push to `main` or `master` then tests and deploys.
 
-## PythonAnywhere WSGI
+### Server settings (`~/.env`)
 
-`backend/wsgi.py` is the supported PythonAnywhere bridge. CI installs it at
-`/var/www/$PA_USERNAME_pythonanywhere_com_wsgi.py`; it imports the same
-`backend/server.py` used locally and adapts WSGI requests to `APIHandler`.
-Set `PA_BACKEND_PATH` only if the backend is installed outside
-`/home/$PA_USERNAME/backend`.
+- `SESSION_SECRET`: signs sessions. Changing it signs everyone out.
+- `SUPERADMIN_PRIMARY_EMAIL`, `SUPERADMIN_DEFAULT_PASSWORD`: used only to create
+  the first super-admin. There is no built-in password.
+- `ALLOWED_DOMAINS`, `ALLOWED_ORIGINS`: the site's host and full address.
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `PASSWORD_RESET_BASE_URL`:
+  password reset by email. Without SMTP the app tells people to ask their admin.
+- `AT_USERNAME`/`AT_API_KEY`, `ARKESEL_API_KEY`, `HUBTEL_*`: SMS.
 
-## Vercel SPA
+Reload the web app after editing.
 
-The supported Vercel project root is the repository root. Root `vercel.json`
-builds to `frontend/dist` and rewrites non-file routes to `/index.html` for SPA
-navigation. The build first checks that the backend answers, and fails if it
-does not, so the previous deployment stays live. `backend/vercel.json` is retained only as a marker that the backend
-directory is not a Vercel application.
+### Free plan upkeep
+
+- Log in and extend the web app every month, or it stops.
+- Only allow-listed sites can be reached: check your SMS and email provider on
+  https://www.pythonanywhere.com/whitelist/
+- Every week: Settings > General > Download Backup, and keep the file elsewhere.
+  A super-admin's download contains every school and can restore the system.
+
+### Restore
+
+1. Unzip a super-admin backup.
+2. On the Files tab, replace `~/backend/data.json` and `~/backend/uploads/`.
+3. Delete `~/backend/data.json.corrupt-state` if it exists, then reload.
+
+To undo a bad day, copy an `auto-*.json` over `data.json` and reload.
+
+## Vercel
+
+Not needed. While the old Vercel project is still connected, `vercel.json` proxies
+it to PythonAnywhere, and its build fails if that backend is down.
 
 ## Rollback
 
-1. Revert the failed commit with `git revert <commit>` and push `main`.
-2. Let the blocking CI checks and deployment jobs complete.
-3. Restore `backend/data.json` from the latest verified backup only if the data
-   itself was damaged.
+Run `git revert <commit>` and deploy again.

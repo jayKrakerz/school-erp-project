@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Search, Users, BarChart2, UserCheck, UserX, Clock3, Percent, Check, X, Save, Undo2 } from 'lucide-react';
+import { useFeedback } from '../context/FeedbackContext';
 
 export default function Attendance({ 
   students = [], 
@@ -8,6 +9,7 @@ export default function Attendance({
   userRole = 'ADMIN',
   assignedClass = ''
 }) {
+  const { toast, confirm } = useFeedback();
   const allClasses = useMemo(() => {
     const list = [...new Set((students || []).map(s => (s.class || '').trim()))].filter(Boolean);
     return list.sort((a, b) => a.localeCompare(b));
@@ -113,7 +115,7 @@ export default function Attendance({
 
   const saveDraft = async () => {
     if (!dirty) return;
-    if (notMarked > 0 && !window.confirm(`${notMarked} students are not marked. Save this pending register anyway?`)) return;
+    if (notMarked > 0 && !await confirm({ title: 'Save unfinished register?', message: `${notMarked} students are not marked yet.`, confirmLabel: 'Save anyway', tone: 'default' })) return;
     setIsSaving(true);
     try {
       const result = await onSave?.(selectedDate, draftAttendance, { notes });
@@ -121,12 +123,12 @@ export default function Attendance({
       setDirty(false);
       setBulkUndo(null);
     } catch (error) {
-      window.alert(error?.message || 'Attendance could not be saved.');
+      toast.error(error?.message || 'Attendance could not be saved.');
     } finally { setIsSaving(false); }
   };
 
-  const changeDate = value => {
-    if (dirty && !window.confirm('Discard unsaved attendance changes and switch date?')) return;
+  const changeDate = async value => {
+    if (dirty && !await confirm({ title: 'Discard changes?', message: 'This register has unsaved changes. Switching date will lose them.', confirmLabel: 'Discard' })) return;
     setDirty(false); setBulkUndo(null); setSelectedDate(value);
     const day = attendanceData[value] || {};
     setDraftAttendance({ ...(day.records || day) }); setNotes(day.notes || '');
@@ -202,6 +204,7 @@ export default function Attendance({
           <div className="premium-search" style={{ minWidth: '220px', maxWidth: '320px', flex: '1 1 220px' }}>
             <input
               type="text"
+              aria-label="Search students"
               placeholder={`Search ${classStudents.length} students...`}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
@@ -212,6 +215,7 @@ export default function Attendance({
 
           <input
             type="date"
+            aria-label="Register date"
             value={selectedDate}
             onChange={e => changeDate(e.target.value)}
             className="btn btn-secondary"
@@ -220,6 +224,7 @@ export default function Attendance({
 
           {userRole !== 'TEACHER' ? (
             <select
+              aria-label="Class"
               value={selectedClass}
               onChange={e => setSelectedClass(e.target.value)}
               className="btn btn-secondary"
@@ -243,7 +248,7 @@ export default function Attendance({
 
           <button
             className="btn btn-primary"
-            style={{ background: 'var(--success)', borderColor: 'var(--success)', color: '#fff' }}
+            style={{ background: 'var(--success-fill)', borderColor: 'var(--success)', color: '#fff' }}
             onClick={() => markStudents('present', classStudents)}
             disabled={classStudents.length === 0}
             title={`Mark all ${classStudents.length} enrolled students present`}
@@ -274,7 +279,7 @@ export default function Attendance({
       </div>
 
       <div className="card no-print" style={{ padding: '12px 16px', marginBottom: '16px', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', borderColor: dirty ? 'var(--warning)' : undefined }}>
-        <label style={{ flex: '1 1 300px', fontSize: '12px', fontWeight: 700 }}>Register notes<input type="text" value={notes} placeholder="Optional context, late arrivals, closure notes..." onChange={e => { setNotes(e.target.value); setDirty(true); }} style={{ width: '100%', marginTop: '5px' }} /></label>
+        <label style={{ flex: '1 1 300px', fontSize: '12px', fontWeight: 700 }}>Register notes<input type="text" className="field" value={notes} placeholder="Optional context, late arrivals, closure notes..." onChange={e => { setNotes(e.target.value); setDirty(true); }} style={{ width: '100%', marginTop: '5px' }} /></label>
         <strong style={{ color: dirty ? 'var(--warning)' : 'var(--success)', fontSize: '12px' }}>{dirty ? 'Pending changes not yet saved' : 'Register is saved'}</strong>
         {bulkUndo && <button className="btn btn-secondary" onClick={undoBulk}><Undo2 size={15} /> Undo {bulkUndo.label}</button>}
       </div>
@@ -443,11 +448,11 @@ export default function Attendance({
                   {/* Status Badge */}
                   <div className="attendance-status" style={{ width: '110px', textAlign: 'center', flexShrink: 0 }}>
                     {isPresent ? (
-                      <span style={{ background: 'var(--success)', color: 'white', padding: '4px 12px', borderRadius: '20px', fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <span style={{ background: 'var(--success-fill)', color: 'white', padding: '4px 12px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                         PRESENT
                       </span>
                     ) : isAbsent ? (
-                      <span style={{ background: 'var(--danger)', color: 'white', padding: '4px 12px', borderRadius: '20px', fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      <span style={{ background: 'var(--danger-fill)', color: 'white', padding: '4px 12px', borderRadius: '20px', fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                         ABSENT
                       </span>
                     ) : (

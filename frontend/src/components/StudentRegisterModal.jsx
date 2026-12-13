@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { escapeFields, escapeHtml } from '../utils/html';
 
 export default function StudentRegisterModal({
   onClose, students, studentBalances,
@@ -41,7 +42,7 @@ export default function StudentRegisterModal({
     return parts.length > 0 ? parts.join(' | ') : 'All Students';
   };
 
-  const buildRows = () => students.map((s, i) => {
+  const buildRows = () => students.map(escapeFields).map((s, i) => {
     const bal = convertAmount(((studentBalances[s.sid] || {}).balance) || 0).toFixed(2);
     const balColor = parseFloat(bal) > 0 ? '#dc2626' : '#16a34a';
     const bg = i % 2 === 0 ? '#fafafa' : '#fff';
@@ -66,7 +67,7 @@ export default function StudentRegisterModal({
 
     const totalBalance = students.reduce((sum, s) => sum + convertAmount(((studentBalances[s.sid] || {}).balance) || 0), 0).toFixed(2);
     const filterLine = getFilterLabel() !== 'All Students'
-      ? '<div style="font-size:11px;margin-top:4px;font-style:italic;font-weight:600;">Filter Applied: ' + getFilterLabel() + '</div>'
+      ? '<div style="font-size:11px;margin-top:4px;font-style:italic;font-weight:600;">Filter Applied: ' + escapeHtml(getFilterLabel()) + '</div>'
       : '';
 
     const summaryCards = [
@@ -104,9 +105,9 @@ export default function StudentRegisterModal({
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;border-bottom:2px solid #000;padding-bottom:12px;">' +
         '<div>' + logoHtml + '</div>' +
         '<div style="flex:1;text-align:center;padding:0 12px;">' +
-          '<div style="font-size:22px;font-weight:900;text-transform:uppercase;letter-spacing:0.5px;">' + (schoolInfo.schoolName||'School Name') + '</div>' +
-          (schoolInfo.address ? '<div style="font-size:11px;margin-top:3px;font-weight:500;">' + schoolInfo.address + '</div>' : '') +
-          '<div style="font-size:11px;margin-top:2px;font-weight:500;">' + (schoolInfo.phone ? 'Tel: '+schoolInfo.phone : '') + (schoolInfo.email ? ' &nbsp;|&nbsp; Email: '+schoolInfo.email : '') + '</div>' +
+          '<div style="font-size:22px;font-weight:900;text-transform:uppercase;letter-spacing:0.5px;">' + escapeHtml(schoolInfo.schoolName||'School Name') + '</div>' +
+          (schoolInfo.address ? '<div style="font-size:11px;margin-top:3px;font-weight:500;">' + escapeHtml(schoolInfo.address) + '</div>' : '') +
+          '<div style="font-size:11px;margin-top:2px;font-weight:500;">' + (schoolInfo.phone ? 'Tel: '+escapeHtml(schoolInfo.phone) : '') + (schoolInfo.email ? ' &nbsp;|&nbsp; Email: '+escapeHtml(schoolInfo.email) : '') + '</div>' +
         '</div>' +
         '<div>' + logoHtml + '</div>' +
       '</div>' +
@@ -217,7 +218,7 @@ export default function StudentRegisterModal({
           {summaryStats.map(([label, val, color]) => (
             <div key={label} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderTop: '3px solid ' + color, borderRadius: '8px', padding: '10px', textAlign: 'center' }}>
               <div style={{ fontSize: '22px', fontWeight: 900, color }}>{val}</div>
-              <div style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase' }}>{label}</div>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase' }}>{label}</div>
             </div>
           ))}
         </div>

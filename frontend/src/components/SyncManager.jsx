@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { dbOperations } from '../services/db';
 import { syncService } from '../services/syncService';
+import { useFeedback } from '../context/FeedbackContext';
 import { Wifi, WifiOff, RefreshCw, Trash2, Database, AlertCircle, X } from 'lucide-react';
 
 const SyncManager = () => {
+  const { confirm } = useFeedback();
   const [queue, setQueue] = useState([]);
   const [networkStatus, setNetworkStatus] = useState('online');
   const [isSyncing, setIsSyncing] = useState(false);
@@ -33,19 +35,21 @@ const SyncManager = () => {
 
   const handleDiscard = async (id) => {
     if (isSyncing) return;
-    if (window.confirm('Discard this queued change? This cannot be undone.')) {
+    if (await confirm({ title: 'Discard change?', message: 'This change has not reached the server and cannot be recovered.', confirmLabel: 'Discard' })) {
       await syncService.discard(id);
     }
   };
 
   const handleClearQueue = async () => {
     if (isSyncing) return;
-    if (window.confirm('Permanently discard every queued change for the active school and user? These unsynchronized changes cannot be recovered.')) {
+    if (await confirm({ title: 'Discard all changes?', message: 'None of these changes have reached the server. They cannot be recovered.', confirmLabel: 'Discard all' })) {
       await syncService.clearActiveQueue();
     }
   };
 
   if (!isOpen) {
+    // Nothing waiting and online: stay out of the way of the page.
+    if (queue.length === 0 && networkStatus === 'online') return null;
     return (
       <button 
         onClick={() => setIsOpen(true)}

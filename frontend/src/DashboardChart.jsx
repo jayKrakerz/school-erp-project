@@ -46,12 +46,12 @@ export default function DashboardChart({ payments, currency, convertAmount = (va
             dataKey="name" 
             axisLine={false} 
             tickLine={false} 
-            tick={{ fontSize: 10, fontWeight: 700, fill: 'var(--text-muted)' }} 
+            tick={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-muted)' }} 
           />
           <YAxis 
             axisLine={false} 
             tickLine={false} 
-            tick={{ fontSize: 10, fontWeight: 700, fill: 'var(--text-muted)' }} 
+            tick={{ fontSize: 11, fontWeight: 700, fill: 'var(--text-muted)' }} 
             tickFormatter={(value) => `${currency}${value}`}
           />
           <Tooltip 

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Plus, DollarSign, Calendar, Tag, UserCheck, Printer, Search, ReceiptText, Layers, X, Pencil, Ban, Paperclip, Repeat2, History } from 'lucide-react';
 import ProfitLoss from './ProfitLoss';
 import { financeRequest, usePagination, useUrlFilters } from '../workflows/finance';
+import { useFeedback } from '../context/FeedbackContext';
 
 export default function Expenditure({ 
     expenditures = [], 
@@ -24,6 +25,7 @@ export default function Expenditure({
     onApproval,
     currentUser = 'Admin'
 }) {
+    const { toast } = useFeedback();
     const [activeTab, setActiveTab] = useState('entries'); // options: 'entries', 'analysis'
     const [expenseState, setExpenseState] = useState(expenditures);
     const [showModal, setShowModal] = useState(false);
@@ -92,7 +94,7 @@ export default function Expenditure({
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (!formData.description || Number(formData.amount) <= 0 || !formData.approvedBy) {
-            alert("Please fill in all required fields.");
+            toast.warning("Please fill in all required fields.");
             return;
         }
         setIsSaving(true);
@@ -218,7 +220,7 @@ export default function Expenditure({
                         <label className="expense-search-field">
                             <span>Search</span>
                             <Search size={16} />
-                            <input type="search" value={filters.search} placeholder="Description, approver, category" onChange={e => setFilters({ ...filters, search: e.target.value })} />
+                            <input aria-label="Description, approver, category" type="search" value={filters.search} placeholder="Description, approver, category" onChange={e => setFilters({ ...filters, search: e.target.value })} />
                         </label>
                         <label>
                             <span>From date</span>
@@ -344,7 +346,7 @@ export default function Expenditure({
                             <div className="form-group mb-3"><label htmlFor="expense-status"><UserCheck size={14} /> Approval status</label><select id="expense-status" value={formData.approvalStatus} onChange={e => setFormData({...formData, approvalStatus: e.target.value})}><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></div>
                             <div className="form-group mb-3"><label htmlFor="expense-attachment"><Paperclip size={14} /> Evidence attachment</label><input id="expense-attachment" type="file" accept="image/*,.pdf,.doc,.docx" onChange={e => setFormData({...formData, attachment: e.target.files?.[0] || null})} />{(formData.attachment || editing?.attachmentMetadata) && <small>{formData.attachment?.name || editing.attachmentMetadata.name} · {Math.round((formData.attachment?.size || editing.attachmentMetadata.size || 0) / 1024)} KB</small>}</div>
                             <label style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '12px' }}><input type="checkbox" checked={formData.recurring} onChange={e => setFormData({...formData, recurring: e.target.checked})} /> Create recurring rule</label>
-                            {formData.recurring && <div className="form-group mb-3"><label>Frequency</label><select value={formData.frequency} onChange={e => setFormData({...formData, frequency: e.target.value})}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>{!backendUrl && <small>Backend connection is required to persist this rule.</small>}</div>}
+                            {formData.recurring && <div className="form-group mb-3"><label>Frequency</label><select aria-label="Frequency" value={formData.frequency} onChange={e => setFormData({...formData, frequency: e.target.value})}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>{!backendUrl && <small>Backend connection is required to persist this rule.</small>}</div>}
                             {saveError && <p role="alert" style={{ color: 'var(--danger)', fontSize: '13px', margin: '0 0 12px' }}>{saveError}</p>}
                             <button type="submit" className="btn btn-primary btn-block" disabled={isSaving}>{isSaving ? 'SAVING...' : editing ? 'SAVE CHANGES' : 'SAVE TRANSACTION'}</button>
                         </form>
