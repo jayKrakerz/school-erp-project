@@ -83,7 +83,18 @@ def main():
         require((status, body), 'Creating the web app')
     else:
         domain = webapps[0]['domain_name']
-    site = f'https://{domain}'
+    host = domain.lower()  # PythonAnywhere names the site and its WSGI file in lower case
+    site = f'https://{host}'
+    wsgi_path = f'/var/www/{host.replace(".", "_")}_wsgi.py'
+
+    if webapps:
+        status, current = api('GET', f'files/path{wsgi_path}')
+        if status < 300 and b'run_startup_migration' not in current:  # not this app's entry file
+            if os.environ.get('PA_REPLACE_APP') != 'yes':
+                sys.exit(f'{site} already runs another app ({webapps[0].get("source_directory") or "unknown"}). '
+                         'Set PA_REPLACE_APP=yes to put this one there instead. Its files are kept.')
+            upload(f'{home}/replaced_wsgi_{time.strftime("%Y%m%d%H%M%S")}.py', current)
+            require(form('PATCH', f'webapps/{domain}/', source_directory=f'{home}/backend'), 'Updating the source folder')
 
     status, _ = api('GET', f'files/path{home}/.env')
     if status == 404:
@@ -94,7 +105,7 @@ def main():
         settings = {
             'SESSION_SECRET': secrets.token_hex(32),
             'SUPERADMIN_DEFAULT_PASSWORD': password,
-            'ALLOWED_DOMAINS': domain,
+            'ALLOWED_DOMAINS': host,
             'ALLOWED_ORIGINS': site,
             'PASSWORD_RESET_BASE_URL': site,
         }
@@ -106,7 +117,7 @@ def main():
 
     print('Uploading the backend')
     upload(f'{home}/backend/server.py', read(os.path.join(ROOT, 'backend', 'server.py')))
-    upload(f'/var/www/{domain.replace(".", "_")}_wsgi.py', read(os.path.join(ROOT, 'backend', 'wsgi.py')))
+    upload(wsgi_path, read(os.path.join(ROOT, 'backend', 'wsgi.py')))
 
     files = sorted(os.path.relpath(os.path.join(folder, name), DIST)
                    for folder, _, names in os.walk(DIST) for name in names)
@@ -121,7 +132,12 @@ def main():
         require(form('POST', f'webapps/{domain}/static_files/', url='/assets/', path=f'{home}/frontend/dist/assets'),
                 'Adding the static mapping')
     require(form('PATCH', f'webapps/{domain}/', force_https='true'), 'Turning on HTTPS')
-    require(api('POST', f'webapps/{domain}/reload/', b''), 'Reloading the web app')
+    reloaded = api('POST', f'webapps/{domain}/reload/', b'')
+    expiry = webapps[0].get('expiry') if webapps else None
+    if reloaded[0] >= 300 and expiry and expiry < time.strftime('%Y-%m-%d'):
+        sys.exit(f'Everything is uploaded, but the web app expired on {expiry}. Renew it on the PythonAnywhere '
+                 'Web tab (the yellow "Run until" button), then run this again.')
+    require(reloaded, 'Reloading the web app')
 
     for _ in range(10):
         try:
